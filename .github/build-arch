@@ -3,11 +3,13 @@
 set -euo pipefail
 [[ -f /.dockerenv && "$EUID" == 0 && "$SNAPSHOT" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]
 printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$SNAPSHOT" > /etc/pacman.d/mirrorlist
+vm=()
+if [[ -c /dev/kvm ]]; then vm=(linux qemu-base virtme-ng); fi
 # Retry interrupted downloads. Keep pacman's package signature checks enabled.
 for attempt in 1 2 3; do
     if pacman -Syu --noconfirm --needed --noprogressbar \
         kwin kpipewire qt6-tools kiconthemes breeze-icons adwaita-cursors ttf-dejavu wl-clipboard \
-        plasma-workspace \
+        plasma-workspace "${vm[@]}" \
         python python-pillow imagemagick desktop-file-utils dbus libcap procps-ng qqc2-desktop-style; then
         break
     fi
@@ -20,13 +22,6 @@ pacman -Q kwin qt6-base kpipewire
 if [[ -n "$(getcap /usr/bin/kwin_wayland)" ]]; then setcap -r /usr/bin/kwin_wayland; fi
 [[ "$(kwin_wayland --version)" == "kwin $KWIN" ]]
 useradd --create-home builder
-# Docker creates private device nodes with the host's group IDs. KWin 6.8
-# supports a dedicated software renderer via udmabuf. 6.7 uses vgem.
-if [[ -c /dev/udmabuf ]]; then
-    chown builder /dev/udmabuf
-else
-    find /dev/dri -type c -exec chown builder {} +
-fi
 mkdir /work
 cp -r /src/. /work/
 chown -R builder:builder /work
@@ -35,6 +30,21 @@ runuser -u builder -- bash -euo pipefail -c '
     make -j3 test-build build/layout-test
     build/layout-test
     tools/package
-    tests/release build/dist/Framecut-*.tar.gz
 '
+if [[ -c /dev/kvm ]]; then
+    # KWin 6.8 needs udmabuf for software rendering. The Azure kernel
+    # lacks that driver, so boot the snapshot's stock Arch kernel for tests.
+    virtme-run --kimg /usr/lib/modules/*/vmlinuz --mods=auto --force-9p \
+        --memory 4096M --cpus 3 --rw --script-sh '
+            set -eu
+            cd /work
+            chown builder /dev/udmabuf
+            runuser -u builder -- tests/release build/dist/Framecut-*.tar.gz
+            touch /work/tests-passed
+        '
+    test -f /work/tests-passed
+else
+    find /dev/dri -type c -exec chown builder {} +
+    runuser -u builder -- tests/release build/dist/Framecut-*.tar.gz
+fi
 cp build/dist/Framecut-*.tar.gz /out/
