@@ -6,7 +6,8 @@ printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$SNAP
 # Retry interrupted downloads. Keep pacman's package signature checks enabled.
 for attempt in 1 2 3; do
     if pacman -Syu --noconfirm --needed --noprogressbar \
-        kwin kpipewire qt6-tools kiconthemes breeze-icons ttf-dejavu wl-clipboard \
+        kwin kpipewire qt6-tools kiconthemes breeze-icons adwaita-cursors ttf-dejavu wl-clipboard \
+        plasma-workspace \
         python python-pillow imagemagick desktop-file-utils dbus libcap procps-ng qqc2-desktop-style; then
         break
     fi
@@ -19,6 +20,9 @@ pacman -Q kwin qt6-base kpipewire
 if [[ -n "$(getcap /usr/bin/kwin_wayland)" ]]; then setcap -r /usr/bin/kwin_wayland; fi
 [[ "$(kwin_wayland --version)" == "kwin $KWIN" ]]
 useradd --create-home builder
+# The host's video and render group IDs can differ from Arch's. Docker
+# creates private device nodes here, including the primary node vgem needs.
+find /dev/dri -type c -exec chown builder {} +
 mkdir /work
 cp -r /src/. /work/
 chown -R builder:builder /work

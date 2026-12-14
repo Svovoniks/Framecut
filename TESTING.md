@@ -1,4 +1,24 @@
-# Framecut 2.2 verification
+# Framecut verification
+
+## GitHub release checks
+
+The [build workflow](.github/workflows/release.yml) runs on pushes to `main`, version tags and manual runs. Each matrix entry pairs a KWin version with a dated Arch Linux package archive and a pinned Arch container image. When adding a target, check the package versions in the build log and update the expected number of downloads in the publish step.
+
+Each build runs the layout test and packages the binaries. [The archive test](tests/release) unpacks the download, checks the libraries, rejects mismatched KWin and CPU targets, then runs the Overview and installation scenarios in private Wayland sessions. The input driver stays outside the download. To repeat these checks on an existing download, build the test tools with `make test-build` on a matching system and run `tests/release /path/to/Framecut-….tar.gz` from the repository root.
+
+To publish a release, set `KPlugin.Version` in [src/framecut.json](src/framecut.json) to a new three-part version, push the commit to `main` and check both builds in [Actions](https://github.com/Svovoniks/Framecut/actions/workflows/release.yml). From that tested commit, run
+
+```sh
+version=$(python3 -c 'import json; print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
+git tag -a "v$version" -m "Framecut $version"
+git push origin "refs/tags/v$version"
+```
+
+GitHub rebuilds the tag, checks that the version matches and publishes both archives with `SHA256SUMS` to [Releases](https://github.com/Svovoniks/Framecut/releases) only after both jobs pass. Branch runs leave temporary artifacts in Actions.
+
+## Framecut 2.2 on CachyOS
+
+The following results and the files under [evidence](evidence/) document the original 2.2 build. For a published download, use the checksums attached to its own release.
 
 Tested on 14 December 2026 on CachyOS with KWin 6.7.4, KGlobalAccel 6.28.0, Qt 6.11.1, KPipeWire 6.7.4, PipeWire 1.6.8 and FFmpeg 9.0.1. The application was rebuilt from source. `make test` exercises 19 separate virtual KWin sessions and a standalone layout test. `make demo` records a further session with an animated stopwatch.
 

@@ -38,6 +38,15 @@ jobs:
           fi
           mkdir source dist
           git archive HEAD | tar -xf - -C source
+      - name: Provide a virtual graphics device for headless OpenGL
+        run: |
+          if ! sudo modprobe vgem; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          fi
+          sudo udevadm settle
+          ls -l /dev/dri
       - name: Build, package and test the download in virtual KWin
         env:
           KWIN: ${{ matrix.kwin }}
@@ -45,7 +54,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-          docker run --rm --init --shm-size=512m \
+          docker run --rm --init --shm-size=512m --device /dev/dri \
             -v "$PWD/source:/src:ro" -v "$PWD/dist:/out" \
             -e KWIN -e SNAPSHOT -e SOURCE_DATE_EPOCH \
             "$IMAGE" bash /src/.github/build-arch
