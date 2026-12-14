@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "files.h"
+#include "record.h"
+#include "shot.h"
+#include <QApplication>
+#include <QBuffer>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QDebug>
+#include <sys/stat.h>
+
+int main(int argc, char **argv)
+{
+    umask(0077);
+    if (argc == 3 && QByteArray(argv[1]) == "edit") {
+        QApplication app(argc, argv);
+        app.setDesktopFileName("org.framecut.Capture");
+        return editShot(app.arguments()[2]);
+    }
+    QCoreApplication app(argc, argv);
+    const auto a = app.arguments();
+    if ((argc != 7 && argc != 8) || (a[1] != "record" && a[1] != "shot"))
+        return 2;
+    const QRect rect(a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt());
+    if (rect.width() < 2 || rect.height() < 2)
+        return 2;
+    const bool video = a[1] == "record";
+    QString path = destination(video);
+    if (path.isEmpty()) {
+        qWarning() << "Could not create the capture directory";
+        return 1;
+    }
+    QJsonObject reply{{"path", path}};
+    if (video) {
+        if (!QStringList{"mic", "system", "off"}.contains(a[6]))
+            return 2;
+        const auto temp = path.chopped(4) + ".part.mp4";
+        if (record(rect, a[6], temp, a.value(7)) != 0 || !QFile::rename(temp, path)) {
+            if (!QFileInfo(temp).size())
+                QFile::remove(temp);
+            return 1;
+        }
+    } else {
+        QString error;
+        const auto image = screenshot(rect, a[6] == "-" ? QString() : a[6], a.value(7), error);
+        if (image.isNull() || !savePng(image, path)) {
+            qWarning() << "Unable to save screenshot" << error;
+            return 1;
+        }
+        reply["copied"] = copyPng(path);
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        image.scaled(440, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(&buffer, "PNG");
+        reply["preview"] = QString::fromLatin1(buffer.data().toBase64());
+    }
+    puts(QJsonDocument(reply).toJson(QJsonDocument::Compact).constData());
+    return 0;
+}

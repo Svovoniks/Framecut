@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 1254 1254">
+  <title>Framecut — Layers</title>
+  <desc>Two overlapping panes of lavender glass with a white glint near the top right.</desc>
+  <defs>
+    <linearGradient id="back" x1="370" y1="188" x2="653" y2="825" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a8b5fb"/>
+      <stop offset=".43" stop-color="#959af6"/>
+      <stop offset="1" stop-color="#8176ef"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="185" x2="0" y2="907" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8982fb"/>
+      <stop offset="1" stop-color="#7363f5"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2=".28" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".85"/>
+      <stop offset=".45" stop-color="#dfe1ff" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#dad4ff" stop-opacity=".27"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="340" y1="360" x2="950" y2="1068" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#dde0ff"/>
+      <stop offset=".55" stop-color="#c1b9f7"/>
+      <stop offset="1" stop-color="#d1c7fa"/>
+    </linearGradient>
+    <linearGradient id="overlap" x1="420" y1="347" x2="579" y2="909" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#bfc2fb"/>
+      <stop offset=".55" stop-color="#ada5f8"/>
+      <stop offset="1" stop-color="#b59ef9"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="297" cy="369" r="486" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e5efff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#daeaff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="side" cx="1195" cy="605" r="560" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#efe7ff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ebe0ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lip" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#9593ff"/>
+      <stop offset=".55" stop-color="#aaa6ff"/>
+      <stop offset="1" stop-color="#8f80fa"/>
+    </linearGradient>
+    <linearGradient id="reflection" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="#f8faff" stop-opacity=".91"/>
+      <stop offset=".32" stop-color="#f5f4ff" stop-opacity=".39"/>
+      <stop offset=".86" stop-color="#eeeaff" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#fbf8ff" stop-opacity=".74"/>
+    </linearGradient>
+    <rect id="pane" x="211" y="357" width="970" height="712" rx="168"/>
+    <path id="join" d="M211 525C211 432 286 357 379 357H1013Q1025 357 1034 359V733C1034 828 957 904 862 904H211Z"/>
+  </defs>
+  <rect x="71" y="187" width="959" height="713" rx="168" fill="url(#back)" stroke="url(#edge)" stroke-width="9"/>
+  <rect x="79" y="195" width="943" height="697" rx="160" fill="none" stroke="url(#light)" stroke-width="7"/>
+  <use xlink:href="#pane" fill="url(#glass)" stroke="url(#lip)" stroke-width="18"/>
+  <g fill="url(#overlap)">
+    <use xlink:href="#join" opacity=".14" x="6" y="6"/>
+    <use xlink:href="#join" opacity=".33" x="3" y="3"/>
+    <use xlink:href="#join" opacity=".58"/>
+    <use xlink:href="#join" opacity=".84" x="-4" y="-4"/>
+  </g>
+  <use xlink:href="#pane" fill="url(#shine)"/>
+  <use xlink:href="#pane" fill="url(#side)"/>
+  <rect x="214" y="360" width="964" height="706" rx="165" fill="none" stroke="url(#reflection)" stroke-width="7"/>
+  <path fill="#fdf9ff" d="M1024 437C1034 487 1047 501 1098 511C1047 521 1034 534 1024 585C1014 534 1000 521 950 511C1000 501 1014 487 1024 437Z"/>
+</svg>

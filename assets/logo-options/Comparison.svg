@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="355" viewBox="0 0 1120 355">
+  <title>Framecut icon concepts on light and dark backgrounds</title>
+  <rect fill="#f3f4f7" width="1120" height="355"/>
+  <rect fill="#25272d" y="264" width="1120" height="91"/>
+  <g fill="#282d37" text-anchor="middle" font-family="Adwaita Sans, sans-serif" font-weight="600" font-size="21">
+  <image xlink:href="01-focus.png" x="30" y="22" width="180" height="180"/>
+  <text x="120" y="232">1  Focus</text>
+  <image xlink:href="01-focus.png" x="80" y="285" width="48" height="48"/>
+  <image xlink:href="01-focus.png" x="139" y="298" width="22" height="22"/>
+  <image xlink:href="02-layers.png" x="250" y="22" width="180" height="180"/>
+  <text x="340" y="232">2  Layers</text>
+  <image xlink:href="02-layers.png" x="300" y="285" width="48" height="48"/>
+  <image xlink:href="02-layers.png" x="359" y="298" width="22" height="22"/>
+  <image xlink:href="03-ribbon.png" x="470" y="22" width="180" height="180"/>
+  <text x="560" y="232">3  Ribbon</text>
+  <image xlink:href="03-ribbon.png" x="520" y="285" width="48" height="48"/>
+  <image xlink:href="03-ribbon.png" x="579" y="298" width="22" height="22"/>
+  <image xlink:href="04-daybreak.png" x="690" y="22" width="180" height="180"/>
+  <text x="780" y="232">4  Daybreak</text>
+  <image xlink:href="04-daybreak.png" x="740" y="285" width="48" height="48"/>
+  <image xlink:href="04-daybreak.png" x="799" y="298" width="22" height="22"/>
+  <image xlink:href="05-blink.png" x="910" y="22" width="180" height="180"/>
+  <text x="1000" y="232">5  Blink</text>
+  <image xlink:href="05-blink.png" x="960" y="285" width="48" height="48"/>
+  <image xlink:href="05-blink.png" x="1019" y="298" width="22" height="22"/>
+  </g>
+</svg>

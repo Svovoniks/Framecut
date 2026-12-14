@@ -1,0 +1,774 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "overlay.h"
+#include <effect/effect.h>
+#include <effect/effecthandler.h>
+#include <effect/quickeffect.h>
+#include <core/renderviewport.h>
+#include <input_event.h>
+#include <pointer_input.h>
+#include <cursorsource.h>
+#include <KGlobalAccel>
+#include <QAction>
+#include <QElapsedTimer>
+#include <main.h>
+#include <scene/scene.h>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QQuickItem>
+#include <QRegion>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
+
+using namespace KWin;
+namespace
+{
+QString helper()
+{
+    return QDir::homePath() + "/.local/lib/framecut/framecut";
+}
+struct Target {
+    QRect box;
+    QUuid id;
+};
+
+Target thumbnail(QQuickItem *item, QPoint local)
+{
+    if (!item || !item->isVisible() || item->opacity() <= 0)
+        return {};
+    const auto children = item->childItems();
+    for (auto it = children.crbegin(); it != children.crend(); ++it) {
+        auto match = thumbnail(*it, local);
+        if (!match.id.isNull())
+            return match;
+    }
+    if (item->inherits("KWin::WindowThumbnailItem") && !item->inherits("KWin::DesktopBackgroundItem")) {
+        auto box = item->mapRectToScene(item->boundingRect()).toAlignedRect();
+        if (box.contains(local))
+            return {box, item->property("wId").toUuid()};
+    }
+    return {};
+}
+Target underPointer(QPoint pos)
+{
+    auto out = effects->screenAt(pos);
+    if (!out)
+        return {};
+    if (auto scene = qobject_cast<QuickSceneEffect *>(effects->activeFullScreenEffect())) {
+        auto view = scene->viewForScreen(out);
+        if (!view)
+            return {};
+        const QPoint offset = out->geometry().topLeft();
+        auto result = thumbnail(view->rootItem(), pos - offset);
+        result.box.translate(offset);
+        return result;
+    }
+    const auto windows = effects->stackingOrder();
+    for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
+        auto w = *it;
+        if (!w->isVisible() || w->isDeleted() || !(w->isNormalWindow() || w->isDialog()))
+            continue;
+        const auto box = QRectF(w->frameGeometry()).toAlignedRect();
+        if (box.contains(pos))
+            return {box, w->internalId()};
+    }
+    return {};
+}
+QProcessEnvironment environment()
+{
+    auto env = kwinApp()->processStartupEnvironment();
+    env.insert("QT_QPA_PLATFORM", "wayland");
+    return env;
+}
+} // namespace
+
+class Framecut : public Effect
+{
+    // Effect already has void pointerMotion() etc. The separate filter lets Overview
+    // retain its own grabs and full-screen effect identity throughout the operation.
+    struct Filter final : InputEventFilter {
+        Framecut &owner;
+        QSet<quint32> keys, buttons;
+        Filter(Framecut &o) : InputEventFilter(InputFilterOrder::WindowSelector), owner(o) {}
+        bool pointerMotion(PointerMotionEvent *e) override
+        {
+            if (!owner.ui.selecting) {
+                owner.passiveMotion(e->position.toPoint());
+                return !buttons.isEmpty() && e->buttons != Qt::NoButton;
+            }
+            owner.motion(e->position.toPoint());
+            return true;
+        }
+        bool pointerButton(PointerButtonEvent *e) override
+        {
+            if (e->state == PointerButtonState::Released) {
+                if (!buttons.remove(e->nativeButton))
+                    return false;
+                if (e->button == Qt::LeftButton)
+                    owner.release(e->position.toPoint());
+                return true;
+            }
+            if (owner.press(e->position.toPoint(), e->button)) {
+                buttons.insert(e->nativeButton);
+                return true;
+            }
+            return false;
+        }
+        bool pointerAxis(PointerAxisEvent *) override { return owner.ui.selecting; }
+        bool keyboardKey(KeyboardKeyEvent *e) override
+        {
+            if (e->state == KeyboardKeyState::Released)
+                return keys.remove(e->nativeScanCode);
+            if (e->state == KeyboardKeyState::Repeated)
+                return keys.contains(e->nativeScanCode);
+            if (owner.key(e)) {
+                keys.insert(e->nativeScanCode);
+                return true;
+            }
+            return false;
+        }
+    } filter{*this};
+    enum class Command { Desktop, Region, Controls };
+    QList<QAction *> shortcuts;
+    Overlay ui;
+    QUuid windowId;
+    QTimer dismiss, elapsed, hover;
+    QElapsedTimer started;
+    ShapeCursorSource pointerShape;
+    QProcess job;
+    QString lastFile, pendingEdit;
+    int hinted = None;
+    bool busy = false;
+    QPoint anchor;
+    QRect before, area;
+    QSettings lastArea{QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) +
+                           "/framecut/selection.ini",
+                       QSettings::IniFormat};
+    QByteArray result;
+    bool locked = false;
+    bool displayPass = false;
+
+    void repaint() { effects->addRepaintFull(); }
+    void cursor()
+    {
+        // KWin may composite a software cursor *before* this effect. Use the
+        // configured theme and hotspot in the final display pass. Keep the
+        // normal compositor cursor everywhere outside our interactive UI.
+        const QRect passive = ui.passiveBounds();
+        const bool draw =
+            !locked &&
+            (ui.selecting || (!passive.isEmpty() && passive.adjusted(-20, -20, 12, 12).contains(ui.pointer)));
+        if (draw && ui.shape() != Qt::CrossCursor) {
+            pointerShape.setTheme(input()->pointer()->cursorTheme());
+            pointerShape.setShape(ui.shape());
+            ui.sprite = pointerShape.image();
+            ui.hotspot = pointerShape.hotspot();
+        }
+        if (draw != ui.drawPointer) {
+            ui.drawPointer = draw;
+            if (draw)
+                effects->hideCursor();
+            else
+                effects->showCursor();
+        }
+    }
+    void passiveMotion(QPoint pt)
+    {
+        const auto bounds = ui.passiveBounds();
+        if (bounds.isEmpty())
+            return;
+        const bool old = ui.drawPointer;
+        const auto oldBox = ui.cursorBox();
+        ui.pointer = pt;
+        cursor();
+        if (old || ui.drawPointer) {
+            QRect damage = bounds.adjusted(-26, -26, 26, 26);
+            if (old)
+                damage |= oldBox.toAlignedRect();
+            if (ui.drawPointer)
+                damage |= ui.cursorBox().toAlignedRect();
+            effects->addRepaint(Rect(damage));
+        }
+    }
+    void showHint(int id)
+    {
+        if (hinted == id)
+            return;
+        hover.stop();
+        ui.tooltip = None;
+        hinted = id;
+        if (id >= ScreenShot && id <= Run && !ui.menu)
+            hover.start(420);
+    }
+    void clear()
+    {
+        dismiss.stop();
+        showHint(None);
+        ui.selecting = ui.panel = ui.dragging = ui.moving = ui.menu = false;
+        ui.resizing = {};
+        ui.selection = area = {};
+        ui.preview = {};
+        ui.message = {};
+        ui.status.clear();
+        lastFile.clear();
+        ui.pressed = None;
+        cursor();
+        repaint();
+    }
+    void abort()
+    {
+        pendingEdit.clear();
+        clear();
+        if (ui.recording)
+            stop();
+    }
+    void notice(QString msg, QImage image = {}, QString file = {})
+    {
+        if (locked || effects->isScreenLocked())
+            return;
+        ui.pointer = effects->cursorPos().toPoint();
+        ui.status = msg;
+        ui.preview = image;
+        lastFile = file;
+        cursor();
+        dismiss.start(6000);
+        repaint();
+    }
+    void edit()
+    {
+        if (pendingEdit.isEmpty() || effects->activeFullScreenEffect() || locked || effects->isScreenLocked())
+            return;
+        QProcess editor;
+        editor.setProcessEnvironment(environment());
+        editor.setProgram(helper());
+        editor.setArguments({"edit", pendingEdit});
+        pendingEdit.clear();
+        if (!editor.startDetached())
+            notice("Could not open editor");
+    }
+    void stop()
+    {
+        if (!ui.recording || ui.finishing)
+            return;
+        ui.finishing = true;
+        elapsed.stop();
+        job.closeWriteChannel();
+        repaint();
+    }
+    void finished(bool ok)
+    {
+        if (!busy)
+            return;
+        const bool video = ui.recording;
+        busy = ui.recording = ui.finishing = false;
+        elapsed.stop();
+        cursor();
+        result += job.readAllStandardOutput();
+        auto reply = QJsonDocument::fromJson(result.trimmed().split('\n').last()).object();
+        result.clear();
+        const auto path = reply["path"].toString();
+        if (!ok || path.isEmpty()) {
+            qWarning() << "Framecut:" << job.errorString() << job.readAllStandardError().right(500);
+            notice(video ? "Recording failed · see KWin log" : "Capture failed · see KWin log");
+        } else if (video)
+            notice("Recording saved to Recordings");
+        else {
+            auto thumb =
+                QImage::fromData(QByteArray::fromBase64(reply["preview"].toString().toLatin1()), "PNG");
+            notice(reply["copied"].toBool() ? "Saved and copied" : "Saved only", thumb, path);
+        }
+        repaint();
+    }
+    void rememberArea()
+    {
+        // Keep the rectangle relative to its main display, even when the
+        // palette was opened on another one. Store only completed selections.
+        LogicalOutput *owner = nullptr;
+        qint64 largest = 0;
+        for (auto out : effects->screens()) {
+            const auto part = ui.selection.intersected(QRect(out->geometry()));
+            const qint64 overlap = qint64(part.width()) * part.height();
+            if (overlap > largest) {
+                owner = out;
+                largest = overlap;
+            }
+        }
+        if (!owner)
+            return;
+        const QRect bounds = owner->geometry();
+        lastArea.setValue("Output", owner->name());
+        lastArea.setValue("Area", ui.selection.translated(-bounds.topLeft()));
+        lastArea.setValue("Spanning", !bounds.contains(ui.selection));
+    }
+    void restoreArea()
+    {
+        const QRect saved = lastArea.value("Area").toRect();
+        if (saved.width() < 2 || saved.height() < 2)
+            return;
+        const auto output = lastArea.value("Output").toString();
+        QRegion visible;
+        bool found = false;
+        for (auto out : effects->screens()) {
+            const QRect bounds = out->geometry();
+            visible |= bounds;
+            if (out->name() == output) {
+                ui.host = bounds;
+                found = true;
+            }
+        }
+        // Keep cross-display selections intact while the layout permits it.
+        // After an unplug or resize, fit the rectangle onto the available
+        // display without replacing its stored coordinates on mere opening.
+        if (found && lastArea.value("Spanning").toBool()) {
+            const auto global = saved.translated(ui.host.topLeft());
+            // Uneven displays can leave a gap inside a valid selection.
+            if (visible.intersected(global).boundingRect() == global) {
+                area = global;
+                return;
+            }
+        }
+        const QSize size = saved.size().boundedTo(ui.host.size());
+        const QPoint offset(qBound(0, saved.x(), ui.host.width() - size.width()),
+                            qBound(0, saved.y(), ui.host.height() - size.height()));
+        area = QRect(ui.host.topLeft() + offset, size);
+    }
+    void commit()
+    {
+        const QRect box = ui.selection;
+        if (!ui.selecting || box.width() < 2 || box.height() < 2 || busy || effects->isScreenLocked())
+            return;
+        if (ui.mode == WindowShot && windowId.isNull())
+            return;
+        if (ui.panel && ui.region())
+            rememberArea();
+        const bool video = ui.video();
+        const auto audio = QStringList{"off", "mic", "system"}.at(ui.audio);
+        QStringList args{video ? "record" : "shot",
+                         QString::number(box.x()),
+                         QString::number(box.y()),
+                         QString::number(box.width()),
+                         QString::number(box.height()),
+                         video ? audio : (ui.mode == WindowShot ? windowId.toString() : QString("-"))};
+        // Whole displays have exact physical extents. Reconstructing them from
+        // rounded logical extents can add a row at 165% scale.
+        if (ui.mode == ScreenShot || ui.mode == RecordDisplay) {
+            for (auto out : effects->screens()) {
+                if (QRect(out->geometry()) == box) {
+                    args << out->name();
+                    break;
+                }
+            }
+        }
+        // Keep feedback on the captured display if the user moved to a
+        // different monitor after opening the palette.
+        for (auto out : effects->screens()) {
+            const QRect screen = out->geometry();
+            if (screen.contains(box)) {
+                ui.host = screen;
+                break;
+            }
+        }
+        clear();
+        busy = true;
+        ui.recording = video;
+        if (video) {
+            ui.seconds = -1;
+            cursor();
+        }
+        job.setProcessEnvironment(environment());
+        job.start(helper(), args);
+    }
+    void target()
+    {
+        if (ui.mode == WindowShot) {
+            const auto hit = underPointer(ui.pointer);
+            windowId = hit.id;
+            ui.selection = hit.box;
+        } else if (!ui.region()) {
+            if (auto out = effects->screenAt(ui.pointer))
+                ui.selection = out->geometry();
+        }
+    }
+    void mode(Mode m)
+    {
+        if (ui.region() && ui.valid())
+            area = ui.selection;
+        ui.mode = m;
+        ui.dragging = ui.moving = ui.menu = false;
+        ui.resizing = {};
+        ui.selection = {};
+        windowId = {};
+        showHint(None);
+        if (ui.panel && ui.region()) {
+            if (area.isEmpty()) {
+                const int x = ui.host.width() / 5, y = ui.host.height() / 5;
+                area = ui.host.adjusted(x, y, -x, -qMax(qMin(172, ui.host.height() / 3), y));
+            }
+            ui.selection = area;
+        } else if (m != WindowShot || ui.hit(ui.pointer) == None)
+            target();
+        cursor();
+        repaint();
+    }
+    void audioMenu(bool open)
+    {
+        showHint(None);
+        ui.menu = open;
+        ui.menuFocus = ui.audio;
+        cursor();
+        repaint();
+    }
+    void addShortcut(const QString &id, const QString &label, Command command, Qt::Key symbol, Qt::Key function)
+    {
+        auto action = new QAction(label, this);
+        action->setObjectName(id);
+        action->setProperty("componentName", QStringLiteral("framecut"));
+        action->setProperty("componentDisplayName", QStringLiteral("Framecut"));
+        action->setAutoRepeat(false);
+        connect(action, &QAction::triggered, this, [this, command] { begin(command); });
+        // KWin and the KDE shortcut recorder consume Shift when it produces a
+        // symbol. On the US layout Alt+Shift+5 is stored and matched as Alt+%.
+        const QList<QKeySequence> defaults{Qt::ALT | symbol, Qt::META | Qt::SHIFT | function};
+        // Keep both defaults visible in Settings, but avoid enabling a key
+        // already claimed by another component on first registration.
+        QList<QKeySequence> available;
+        for (const auto &sequence : defaults) {
+            if (KGlobalAccel::isGlobalShortcutAvailable(sequence))
+                available.append(sequence);
+        }
+        // Autoload the user's choices, including an explicitly empty list.
+        auto accel = KGlobalAccel::self();
+        if (!accel->setDefaultShortcut(action, defaults) || !accel->setShortcut(action, available))
+            qWarning() << "Framecut: could not register shortcut" << id;
+        shortcuts.append(action);
+    }
+    void begin(Command command)
+    {
+        if (locked || effects->isScreenLocked())
+            return;
+        if (busy) {
+            if (ui.recording && command == Command::Controls)
+                stop();
+            return;
+        }
+        if (input()->qtButtonStates() != Qt::NoButton)
+            return;
+        clear();
+        pendingEdit.clear();
+        ui.pointer = effects->cursorPos().toPoint();
+        auto out = effects->screenAt(ui.pointer);
+        if (!out)
+            return;
+        ui.host = out->geometry();
+        ui.selecting = true;
+        if (command == Command::Desktop) {
+            ui.mode = ScreenShot;
+            ui.selection = effects->virtualScreenGeometry();
+            commit();
+            return;
+        }
+        ui.panel = command == Command::Controls;
+        ui.audio = 0;
+        if (ui.panel)
+            restoreArea();
+        mode(RegionShot);
+        if (ui.panel) {
+            ui.positionPanel();
+            cursor();
+        }
+        dismiss.start(120000);
+    }
+    bool key(KeyboardKeyEvent *e)
+    {
+        if (locked || effects->isScreenLocked())
+            return false;
+        if (ui.selecting) {
+            // Our modal selection filter runs before KWin's global shortcuts.
+            // Let KDE dispatch the user's current bindings even in this mode.
+            const QKeySequence key(e->modifiersRelevantForGlobalShortcuts | e->key);
+            for (const auto *action : std::as_const(shortcuts)) {
+                if (KGlobalAccel::self()->shortcut(action).contains(key))
+                    return false;
+            }
+        }
+        if (ui.menu) {
+            dismiss.start(120000);
+            switch (e->key) {
+            case Qt::Key_Up:
+            case Qt::Key_Backtab:
+                ui.menuFocus = (ui.menuFocus + 2) % 3;
+                break;
+            case Qt::Key_Down:
+            case Qt::Key_Tab:
+                ui.menuFocus = (ui.menuFocus + 1) % 3;
+                break;
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+            case Qt::Key_Space:
+                ui.audio = ui.menuFocus;
+                audioMenu(false);
+                break;
+            case Qt::Key_Escape:
+                audioMenu(false);
+                break;
+            default:
+                break;
+            }
+            repaint();
+            return true;
+        }
+        if (e->key == Qt::Key_Escape) {
+            if (ui.recording) {
+                stop();
+                return true;
+            }
+            if (ui.selecting) {
+                clear();
+                return true;
+            }
+        }
+        if (!ui.selecting)
+            return false;
+        dismiss.start(120000);
+        if (ui.dragging || ui.pressed != None)
+            return true;
+        if (e->key == Qt::Key_Space && !ui.video())
+            mode(ui.mode == WindowShot ? RegionShot : WindowShot);
+        if (e->key == Qt::Key_Enter || e->key == Qt::Key_Return)
+            commit();
+        if (ui.panel && (e->key == Qt::Key_Tab || e->key == Qt::Key_Backtab))
+            mode(Mode((int(ui.mode) +
+                       (e->key == Qt::Key_Backtab || e->modifiers.testFlag(Qt::ShiftModifier) ? 4 : 1)) %
+                      5));
+        if (ui.video() && e->key == Qt::Key_A)
+            audioMenu(true);
+        return true;
+    }
+    void motion(QPoint pt)
+    {
+        if (ui.pointer != pt)
+            dismiss.start(120000);
+        ui.pointer = pt;
+        const int hit = ui.hit(pt);
+        if (ui.dragging) {
+            if (ui.moving) {
+                auto r = before.translated(pt - anchor);
+                QRect bounds = effects->virtualScreenGeometry();
+                r.moveLeft(qBound(bounds.left(), r.left(), bounds.right() - r.width() + 1));
+                r.moveTop(qBound(bounds.top(), r.top(), bounds.bottom() - r.height() + 1));
+                ui.selection = r;
+            } else if (ui.resizing) {
+                // Use exclusive far edges. A click without movement on the
+                // outline must not add or remove a pixel at fractional scale.
+                QRectF box(before);
+                const auto delta = pt - anchor;
+                if (ui.resizing.testFlag(Qt::LeftEdge))
+                    box.setLeft(box.left() + delta.x());
+                if (ui.resizing.testFlag(Qt::RightEdge))
+                    box.setRight(box.right() + delta.x());
+                if (ui.resizing.testFlag(Qt::TopEdge))
+                    box.setTop(box.top() + delta.y());
+                if (ui.resizing.testFlag(Qt::BottomEdge))
+                    box.setBottom(box.bottom() + delta.y());
+                ui.selection = box.normalized().toRect().intersected(QRect(effects->virtualScreenGeometry()));
+            } else
+                ui.selection = QRectF(anchor, pt).normalized().toRect();
+        } else if (ui.menu) {
+            if (hit >= AudioOff && hit <= SystemAudio)
+                ui.menuFocus = hit - AudioOff;
+        } else if (ui.pressed == None) {
+            if (hit == None)
+                target();
+            showHint(hit);
+        }
+        cursor();
+        repaint();
+    }
+    bool press(QPoint pt, Qt::MouseButton button)
+    {
+        if (locked || effects->isScreenLocked())
+            return false;
+        if (!ui.selecting) {
+            if (ui.recording && ui.badge().contains(pt) && button == Qt::LeftButton) {
+                stop();
+                return true;
+            }
+            if (!ui.status.isEmpty() && ui.card().contains(pt)) {
+                if (button == Qt::LeftButton)
+                    pendingEdit = lastFile;
+                clear();
+                if (!pendingEdit.isEmpty() && effects->activeFullScreenEffect())
+                    notice("Editor opens when you leave Overview");
+                else
+                    edit();
+                return true;
+            }
+            return false;
+        }
+        if (button == Qt::RightButton) {
+            clear();
+            return true;
+        }
+        if (button != Qt::LeftButton)
+            return true;
+        motion(pt);
+        showHint(None);
+        ui.pressed = ui.hit(pt);
+        if (ui.menu && ui.pressed < AudioOff && ui.pressed != Sound) {
+            // Consuming this pair prevents a menu dismissal from starting a recording.
+            ui.pressed = Background;
+            audioMenu(false);
+            return true;
+        }
+        if (ui.pressed != None || !ui.region())
+            return true;
+        before = ui.selection;
+        ui.resizing = ui.edges(pt);
+        ui.moving = !ui.resizing && before.contains(pt);
+        ui.dragging = true;
+        anchor = pt;
+        if (!ui.resizing && !ui.moving)
+            ui.selection = {};
+        cursor();
+        return true;
+    }
+    void release(QPoint pt)
+    {
+        if (!ui.selecting)
+            return;
+        motion(pt);
+        const bool dragged = ui.dragging;
+        ui.dragging = ui.moving = false;
+        ui.resizing = {};
+        const int choice = std::exchange(ui.pressed, None);
+        if (dragged && ui.panel) {
+            if (!ui.valid())
+                ui.selection = before;
+            else if (ui.selection != before)
+                rememberArea();
+            ui.positionPanel();
+        }
+        cursor();
+        if (choice != None) {
+            if (choice != ui.hit(pt))
+                return;
+            if (choice <= RecordRegion)
+                mode(Mode(choice));
+            else if (choice == Close)
+                clear();
+            else if (choice == Run)
+                commit();
+            else if (choice == Sound)
+                audioMenu(!ui.menu);
+            else if (choice >= AudioOff && choice <= SystemAudio) {
+                ui.audio = choice - AudioOff;
+                audioMenu(false);
+            }
+        } else if ((!ui.panel || !ui.region()) && ui.hit(pt) == None)
+            commit();
+    }
+
+  public:
+    QString debug(const QString &parameter) const override
+    {
+        if (parameter == "busy")
+            return busy || !pendingEdit.isEmpty() || !filter.buttons.isEmpty() || !filter.keys.isEmpty()
+                       ? QStringLiteral("true")
+                       : QStringLiteral("false");
+        if (parameter == "version")
+            return QStringLiteral(FRAMECUT_VERSION);
+        return Effect::debug(parameter);
+    }
+    Framecut()
+    {
+        hover.setSingleShot(true);
+        connect(&hover, &QTimer::timeout, this, [this] {
+            if (ui.selecting && ui.panel && !ui.menu && hinted == ui.hit(ui.pointer)) {
+                ui.tooltip = hinted;
+                repaint();
+            }
+        });
+        dismiss.setSingleShot(true);
+        connect(&dismiss, &QTimer::timeout, this, &Framecut::clear);
+        connect(&elapsed, &QTimer::timeout, this, [this] {
+            const int seconds = started.elapsed() / 1000;
+            if (ui.seconds != seconds) {
+                ui.seconds = seconds;
+                effects->addRepaint(Rect(ui.badge().adjusted(-26, -26, 26, 26)));
+            }
+        });
+        connect(&job, &QProcess::finished, this,
+                [this](int code, QProcess::ExitStatus how) { finished(!code && how == QProcess::NormalExit); });
+        connect(&job, &QProcess::errorOccurred, this, [this](auto err) {
+            if (err == QProcess::FailedToStart)
+                finished(false);
+        });
+        connect(&job, &QProcess::readyReadStandardOutput, this, [this] {
+            result += job.readAllStandardOutput();
+            if (ui.recording && !ui.finishing && ui.seconds < 0 && result.startsWith("recording\n")) {
+                started.start();
+                ui.seconds = 0;
+                elapsed.start(250);
+                repaint();
+            }
+        });
+        connect(effects, &EffectsHandler::screenAboutToLock, this, [this] {
+            locked = true;
+            abort();
+        });
+        connect(effects, &EffectsHandler::screenLockingChanged, this, [this](bool value) {
+            locked = value;
+            if (value)
+                abort();
+        });
+        connect(effects, &EffectsHandler::virtualScreenGeometryChanged, this, &Framecut::abort);
+        connect(effects, &EffectsHandler::screenRemoved, this, &Framecut::abort);
+        connect(effects, &EffectsHandler::activeFullScreenEffectChanged, this, [this] {
+            if (!pendingEdit.isEmpty() && !effects->activeFullScreenEffect()) {
+                clear();
+                QTimer::singleShot(0, this, &Framecut::edit);
+            }
+        });
+        addShortcut("FramecutFullScreen", "Capture Entire Desktop", Command::Desktop, Qt::Key_NumberSign,
+                    Qt::Key_F9);
+        addShortcut("FramecutRegion", "Capture Region or Window", Command::Region, Qt::Key_Dollar, Qt::Key_F10);
+        addShortcut("FramecutControls", "Show Controls or Stop Recording", Command::Controls, Qt::Key_Percent,
+                    Qt::Key_F11);
+        input()->installInputEventFilter(&filter);
+    }
+    ~Framecut() override
+    {
+        if (ui.drawPointer && effects)
+            effects->showCursor();
+        job.disconnect(this);
+        job.closeWriteChannel();
+    }
+    bool isActive() const override { return !locked && (ui.selecting || ui.recording || !ui.status.isEmpty()); }
+    void prePaintScreen(ScreenPrePaintData &data) override
+    {
+        displayPass = data.view && data.view->backendOutput();
+        // Do not paint the timer or preview into the screencast's offscreen view.
+        if (displayPass && isActive()) {
+            if (ui.selecting)
+                data.paint = Region::infinite();
+            else {
+                QRect damage = ui.passiveBounds().adjusted(-26, -26, 26, 26);
+                if (ui.drawPointer)
+                    damage |= ui.cursorBox().toAlignedRect();
+                data.paint |= data.view->mapToDeviceCoordinatesAligned(Rect(damage));
+            }
+        }
+        effects->prePaintScreen(data);
+    }
+    void paintScreen(const RenderTarget &rt, const RenderViewport &vp, int mask, const Region &r,
+                     LogicalOutput *out) override
+    {
+        effects->paintScreen(rt, vp, mask, r, out);
+        if (displayPass && isActive() && out && !effects->isScreenLocked())
+            ui.draw(vp, out->geometry());
+    }
+};
+KWIN_EFFECT_FACTORY_SUPPORTED(Framecut, "framecut.json", return effects && effects->isOpenGLCompositing();)
+#include "framecut.moc"

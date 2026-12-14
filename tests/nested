@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ "${FRAMECUT_TEST:-}" != isolated ]]; then
+    installed=""
+    if [[ "${1:-}" == --installed ]]; then
+        shift
+        case "${1:-probe}" in
+            probe|suite|native|cursor|cursor125|cursor165|remember|settings) ;;
+            *) echo "Use a capture scenario for --installed." >&2; exit 1 ;;
+        esac
+        installed="$HOME/.local/lib/framecut"
+        cmp "$installed/plugins/kwin/effects/plugins/framecut.so" build/kwin/effects/plugins/framecut.so
+        cmp "$installed/framecut" build/framecut
+    fi
+    home=$(mktemp -d "$PWD/build/run-XXXXXX")
+    runtime=$(mktemp -d /tmp/framecut-XXXXXX)
+    trap 'rm -rf "$runtime"' EXIT
+    echo "Test home $home"
+    isolated_session() {
+        env -i HOME="$home" USER="$(id -un)" LANG=C.UTF-8 PATH="/usr/bin:/bin" XDG_RUNTIME_DIR="$runtime" \
+        FRAMECUT_TEST=isolated FRAMECUT_INSTALLED="$installed" XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE XDG_MENU_PREFIX=plasma- QT_LOGGING_RULES=KWIN_UTILS.debug=true QT_FORCE_STDERR_LOGGING=1 \
+        dbus-run-session --config-file=tests/bus.conf -- "$PWD/tests/nested" "$@"
+    }
+    isolated_session "$@"
+    if [[ "${1:-}" = remember || "${1:-}" = settings ]]; then
+        # A second compositor, bus and runtime read the same user's state.
+        mv "$home/kwin.log" "$home/first-kwin.log"
+        rm -rf "$runtime"
+        runtime=$(mktemp -d /tmp/framecut-XXXXXX)
+        if [[ "$1" = settings ]]; then
+            isolated_session reloadkeys "${@:2}"
+        else
+            isolated_session reopen "${@:2}"
+        fi
+    fi
+    exit
+fi
+[[ "$HOME" == "$PWD/build/run-"* && "$XDG_RUNTIME_DIR" == /tmp/framecut-* ]] || exit 1
+ulimit -c 0
+export PATH="$PWD/build:$PATH"
+if [[ "${1:-}" == suite ]] && ! command -v wl-paste >/dev/null; then echo "Run tests/clipboard-tools once to fetch local test tools." >&2; exit 1; fi
+trap 'jobs -pr | xargs -r kill 2>/dev/null || true; wait || true' EXIT
+if [[ "${1:-}" != reopen && "${1:-}" != reloadkeys ]]; then ./setup install > "$HOME/setup.log" 2>&1; fi
+if [[ "${1:-}" = conflict ]]; then
+    # Existing shortcut from another component, before Framecut's first load.
+    printf '[kwin]\nOverview=Alt+%%,Meta+W,Toggle Overview\n' > "$HOME/.config/kglobalshortcutsrc"
+fi
+release=$(python3 -c 'import json;print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
+if [[ "${1:-}" = upgrade* && -e build/previous/framecut.so ]]; then
+    install -m755 build/previous/framecut.so "$HOME/.local/lib/framecut/plugins/kwin/effects/plugins/framecut.so"
+    install -m755 build/previous/framecut "$HOME/.local/lib/framecut/framecut"
+elif [[ "${1:-}" = upgrade ]]; then
+    install -m755 build/fixture/framecut.so "$HOME/.local/lib/framecut/plugins/kwin/effects/plugins/framecut.so"
+fi
+if [[ "${1:-}" = cursor* || "${1:-}" = native* || "${1:-}" = demo ]]; then
+    kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme capitaine-cursors
+fi
+if [[ "${1:-}" = recovery ]]; then
+    mkdir "$HOME/disabled-clipboard"
+    printf '#!/bin/sh\nexit 1\n' > "$HOME/disabled-clipboard/wl-copy"
+    chmod 755 "$HOME/disabled-clipboard/wl-copy"
+    export PATH="$HOME/disabled-clipboard:$PATH"
+fi
+if [[ "${1:-}" = startup || "${1:-}" = upgrade ]]; then
+    root="$HOME/.local/lib/framecut"
+    plugin="$root/plugins/kwin/effects/plugins/framecut.so"
+    revision=$(python3 -c 'from hashlib import sha256; from pathlib import Path; import sys; print(sha256(b"".join(sha256(Path(x).read_bytes()).digest() for x in sys.argv[1:])).hexdigest())' "$root/framecut" "$plugin")
+    mkdir -p "$root/versions/$revision"
+    mv "$plugin" "$root/versions/$revision/framecut.so"
+    cp "$root/framecut" "$root/versions/$revision/framecut"
+    ln -s "../../../../versions/$revision/framecut.so" "$plugin"
+fi
+if [[ -n "${FRAMECUT_INSTALLED:-}" ]]; then
+    # Load the installed library directly. KDE authorizes the helper at its
+    # private HOME path, so use a byte-identical copy in that sandbox.
+    install -m755 "$FRAMECUT_INSTALLED/framecut" "$HOME/.local/lib/framecut/framecut"
+    echo "Testing installed Framecut plugin in private KWin"
+fi
+export QT_PLUGIN_PATH="${FRAMECUT_INSTALLED:-$HOME/.local/lib/framecut}/plugins:$PWD/build/test-plugins"
+if [[ "${1:-}" = record* || "${1:-}" = suite* || "${1:-}" = native* || "${1:-}" = settings ]]; then source tests/media.sh; fi
+kwin_wayland --virtual --no-lockscreen --width 1200 --height 800 --socket test-0 "${@:2}" >"$HOME/kwin.log" 2>&1 &
+export WAYLAND_DISPLAY=test-0 QT_QPA_PLATFORM=wayland
+kw() { qdbus6 org.kde.KWin "$@"; }
+drv() { kw /Driver "org.framecut.Driver.$1" "${@:2}"; }
+loaded() { kw /Effects org.kde.kwin.Effects.loadedEffects; }
+state() {
+    local actual
+    actual=$(drv state)
+    echo "$actual"
+    [[ "$actual" == "$1 $2 "* ]]
+}
+alias_key() {
+    local codes=(67 68 87)
+    drv key 125 true; drv key 42 true; key "${codes[$1-3]}"; drv key 42 false; drv key 125 false
+}
+visible() { [[ "$(drv hidden)" = false ]] || { echo "unexpected hidden cursor" >&2; return 1; }; }
+hidden() { [[ "$(drv hidden)" = true ]] || { echo "native cursor still visible" >&2; return 1; }; }
+key() { drv key "$1" true; drv key "$1" false; }
+shortcut() { drv key 56 true; drv key 42 true; key "$(($1+1))"; drv key 42 false; drv key 56 false; }
+overview() { qdbus6 org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview; sleep .7; }
+click() { drv move "$1" "$2"; drv button true; drv button false; }
+drag() { drv move "$1" "$2"; drv button true; drv move "$3" "$4"; drv button false; }
+right_click() { drv move "$1" "$2"; drv right true; drv right false; }
+snap() {
+    drv snap "$1"
+    for i in {1..40}; do [[ -s "$HOME/$1.png" ]] && return 0; sleep .05; done
+    echo "Missing $1.png" >&2
+    return 1
+}
+for i in {1..80}; do
+    if kw /Effects org.kde.kwin.Effects.loadedEffects 2>/dev/null | grep -qi overview; then break; fi
+    sleep .1
+done
+kw /Effects org.kde.kwin.Effects.loadEffect driver
+loaded | grep -qx framecut
+if [[ "${1:-}" = upgrade || "${1:-}" = startup ]]; then
+    printf '%s' "$(kw /Effects org.kde.kwin.Effects.debug framecut version)" > "$root/versions/$revision/version"
+fi
+if [[ -n "${FRAMECUT_INSTALLED:-}" ]]; then
+    [[ "$(kw /Effects org.kde.kwin.Effects.debug framecut version)" = "$release" ]]
+fi
+client=()
+if [[ "${1:-}" = demo ]]; then client+=(--clock); fi
+build/pulse "${client[@]}" >"$HOME/pulse.log" 2>&1 &
+sleep .6
+drv arrow | tee "$HOME/arrow.info"
+source "tests/${1:-probe}.sh"
+python3 tests/check.py "${1:-probe}"

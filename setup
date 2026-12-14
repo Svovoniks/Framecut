@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Per-user deployment. Never restart or replace the compositor here.
+set -euo pipefail
+cd "$(dirname "$0")"
+root="$HOME/.local/lib/framecut"
+desktop="$HOME/.local/share/applications/org.framecut.Capture.desktop"
+icon="$HOME/.local/share/icons/hicolor/scalable/apps/org.framecut.Capture.svg"
+artwork="assets/org.framecut.Capture.svg"
+blue_artwork="assets/framecut-blue.svg"
+dropin="$HOME/.config/systemd/user/plasma-kwin_wayland.service.d/framecut.conf"
+marker="$root/installed"
+die() { echo "$*" >&2; exit 1; }
+test "$EUID" != 0 || die 'Run as the desktop user.'
+reload() {
+    kbuildsycoca6 --noincremental
+    if [[ -S "${XDG_RUNTIME_DIR:-}/systemd/private" ]]; then systemctl --user daemon-reload; fi
+}
+loaded() {
+    [[ "$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded framecut)" = true ]]
+}
+managed_icon() {
+    [[ -f "$icon" && ! -L "$icon" ]] && { cmp -s "$artwork" "$icon" || cmp -s "$blue_artwork" "$icon"; }
+}
+check_icon() {
+    [[ -s "$1" ]] || die 'Missing Framecut artwork.'
+    [[ ! -e "$icon" && ! -L "$icon" ]] || managed_icon || die "Preserving a different icon at $icon"
+}
+install_icon() (
+    check_icon "$1"
+    if cmp -s "$1" "$icon"; then exit 0; fi
+    mkdir -p "$(dirname "$icon")"
+    tmp=$(mktemp "$icon.XXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    install -m644 "$1" "$tmp"
+    mv -fT -- "$tmp" "$icon"
+)
+remove_icon() {
+    if managed_icon; then
+        rm -- "$icon"
+    fi
+}
+set_icon() {
+    [[ -f "$desktop" && ! -L "$desktop" ]] || die 'Expected a managed Framecut desktop entry.'
+    grep -Fxq 'Icon=camera-photo' "$desktop" || grep -Fxq 'Icon=org.framecut.Capture' "$desktop" || die 'Preserving your custom desktop icon.'
+    if [[ "$1" == restore-icon ]]; then
+        sed -i 's/^Icon=org\.framecut\.Capture$/Icon=camera-photo/' "$desktop"
+        remove_icon
+    else
+        if [[ "$1" == blue-icon ]]; then install_icon "$blue_artwork"; else install_icon "$artwork"; fi
+        if grep -Fxq 'Icon=camera-photo' "$desktop"; then
+            sed -i 's/^Icon=camera-photo$/Icon=org.framecut.Capture/' "$desktop"
+        fi
+    fi
+    # Keep the running compositor, shortcut registrations and capture helper intact.
+    kbuildsycoca6 --noincremental
+}
+case "${1:-}" in
+install)
+    [[ -f build/framecut && -f build/kwin/effects/plugins/framecut.so ]] || die 'Build with make first.'
+    [[ ! -e "$root" && ! -e "$desktop" && ! -e "$dropin" ]] || die 'Existing installation or name conflict. Use ./setup update for a managed installation.'
+    [[ -z "$(kreadconfig6 --file kwinrc --group Plugins --key framecutEnabled)" ]] || die 'A framecutEnabled rule already exists. Check kwinrc before installing.'
+    [[ "$HOME" =~ ^/[A-Za-z0-9_./-]+$ ]] || die 'This installer requires a simple home directory path.'
+    [[ ! -e "$icon" ]] || die "Existing icon at $icon"
+    install_icon "$artwork"
+    install -Dm755 build/framecut "$root/framecut"
+    install -Dm755 build/kwin/effects/plugins/framecut.so "$root/plugins/kwin/effects/plugins/framecut.so"
+    mkdir -p "$(dirname "$desktop")" "$(dirname "$dropin")"
+    sed "s|@BINARY@|$root/framecut|" org.framecut.Capture.desktop.in > "$desktop"
+    printf '[Service]\nEnvironment="QT_PLUGIN_PATH=%%h/.local/lib/framecut/plugins"\n' > "$dropin"
+    touch "$marker"
+    kwriteconfig6 --file kwinrc --group Plugins --key framecutEnabled --type bool true
+    reload
+    echo 'Installed for the next Plasma Wayland login. Existing keyd rules are unchanged.'
+    ;;
+update|rollback)
+    [[ -f "$marker" ]] || die 'No managed installation.'
+    migrate_icon=false
+    if [[ "$1" == update ]] && { grep -Fxq 'Icon=camera-photo' "$desktop" ||
+        { grep -Fxq 'Icon=org.framecut.Capture' "$desktop" && [[ -f "$icon" ]] && cmp -s "$blue_artwork" "$icon"; }; }; then
+        # Check for conflicting user artwork before switching binaries.
+        [[ ! -L "$desktop" ]] || die 'Expected a managed Framecut desktop entry.'
+        check_icon "$artwork"
+        migrate_icon=true
+    fi
+    python3 -B tools/update.py "$1"
+    if [[ "$migrate_icon" == true ]]; then set_icon icon; fi
+    ;;
+icon|blue-icon|restore-icon)
+    [[ -f "$marker" ]] || die 'No managed installation.'
+    set_icon "$1"
+    ;;
+keys)
+    [[ -f "$marker" ]] && loaded || die 'Enable the installed Framecut effect before switching keyd.'
+    qdbus6 org.kde.kglobalaccel /component/framecut org.kde.kglobalaccel.Component.shortcutNames | grep -Fxq FramecutControls || die 'Update Framecut and confirm its shortcuts in KDE first.'
+    python3 tools/keys.py enable
+    ;;
+restore-keys)
+    python3 tools/keys.py restore
+    ;;
+remove)
+    [[ -f "$marker" ]] || die 'No managed installation.'
+    if loaded && [[ "$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.debug framecut busy)" == true ]]; then
+        die 'Finish the pending capture or recording before removal.'
+    fi
+    if [[ -e "$root/keyd-before.conf" ]]; then python3 tools/keys.py restore; fi
+    if loaded; then
+        qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect framecut
+        if loaded; then die 'Framecut is still loaded. Stop recording and disable the effect first.'; fi
+    fi
+    kwriteconfig6 --file kwinrc --group Plugins --key framecutEnabled --delete
+    python3 -B tools/update.py clean
+    remove_icon
+    state="${XDG_STATE_HOME:-$HOME/.local/state}/framecut"
+    rm -f "$state/selection.ini"
+    rmdir "$state" 2>/dev/null || true
+    rm -f "$dropin" "$desktop" "$root/framecut" "$root/plugins/kwin/effects/plugins/framecut.so" "$marker"
+    rmdir "$root/plugins/kwin/effects/plugins" "$root/plugins/kwin/effects" "$root/plugins/kwin" "$root/plugins" "$root" 2>/dev/null || true
+    reload
+    echo 'Framecut removed. Saved screenshots and recordings were left in place.'
+    ;;
+*) die "Usage: $0 install | update | rollback | icon | blue-icon | restore-icon | keys | restore-keys | remove";;
+esac

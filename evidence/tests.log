@@ -1,0 +1,302 @@
+Framecut 2.2  ·  14 December 2026  ·  KWin 6.7.4
+
+Tested binary checksums (SHA-256)
+94805c6a953d7f42679f58f40faf0e99f4fcbea8a44742679291abdca5d3b8ed  build/framecut
+f46c1a891cb8c1dfe3b682c9ffda0204607776a2d842e187ed95c172c9d5fd1b  build/kwin/effects/plugins/framecut.so
+
+Standalone layout build with AddressSanitizer and UndefinedBehaviorSanitizer
+PASS layout  ·  400 placements across 10 sizes, 4 origins, 2 sides, 5 modes
+
+make test
+PASS layout  ·  400 placements across 10 sizes, 4 origins, 2 sides, 5 modes
+Test home build/run-wsHiZO
+536870916
+true
+default 3 1 1
+desktop 2 600,400
+FramecutFullScreen=none,Alt+#\tMeta+Shift+F9,Capture Entire Desktop
+FramecutRegion=Ctrl+Alt+R,Alt+$\tMeta+Shift+F10,Capture Region or Window
+FramecutControls=Alt+^,Alt+%\tMeta+Shift+F11,Show Controls or Stop Recording
+desktop 1 704,715
+KWin::OverviewEffect 1 1137,747
+KWin::OverviewEffect 1 564,731
+Verified 1200x800 video, 71 frames, audio=False
+Verified KDE Apply, six disabled defaults, live remaps, selection switching and recording stop
+PASS settings  ·  400x262  ·  ['KWin::OverviewEffect']
+true
+default 3 1 1
+FramecutFullScreen=none,Alt+#\tMeta+Shift+F9,Capture Entire Desktop
+FramecutRegion=Ctrl+Alt+R,Alt+$\tMeta+Shift+F10,Capture Region or Window
+FramecutControls=Alt+^,Alt+%\tMeta+Shift+F11,Show Controls or Stop Recording
+desktop 2 600,400
+desktop 1 704,715
+FramecutFullScreen=Ctrl+Alt+G,Alt+#\tMeta+Shift+F9,Capture Entire Desktop
+KWin::OverviewEffect 1 704,715
+KWin::OverviewEffect 1 693,528
+Verified disabled and custom shortcuts after fresh login and reassigning the desktop action
+PASS reloadkeys  ·  400x262, 418x218, 1200x800  ·  ['KWin::OverviewEffect']
+Test home build/run-NQi7BR
+true
+default 3 1 1
+KWin::OverviewEffect 1 600,400
+Overview=Alt+%,Meta+W,Toggle Overview
+FramecutControls=Meta+Shift+F11,Alt+%\tMeta+Shift+F11,Show Controls or Stop Recording
+KWin::OverviewEffect 1 600,400
+Verified preservation of an existing KDE shortcut, alternative binding and held-key capture
+PASS conflict  ·  1200x800  ·  ['KWin::OverviewEffect']
+Test home build/run-H6WprE
+true
+capitaine-cursors 4 2 1
+desktop 1 600,400
+capitaine-cursors 4 2 1
+KWin::OverviewEffect 1 813,728
+KWin::OverviewEffect 1 318,278
+Verified 14 themed pointers at 100%, toolbar placement and resize
+PASS cursor  ·    ·  ['KWin::OverviewEffect']
+Test home build/run-ZUNCBN
+true
+capitaine-cursors 4 2 1
+	Geometry: 0,0 1200x800
+	Scale: 1.25
+desktop 1 600,400
+capitaine-cursors 4 2 1
+KWin::OverviewEffect 1 813,728
+KWin::OverviewEffect 1 318,278
+Verified 14 themed pointers at 125%, toolbar placement and resize
+PASS cursor125  ·    ·  ['KWin::OverviewEffect']
+Test home build/run-tXxRPK
+true
+capitaine-cursors 4 2 1
+	Geometry: 0,0 1200x800
+	Scale: 1.65
+desktop 1 600,400
+capitaine-cursors 4 2 1.5
+KWin::OverviewEffect 1 813,728
+KWin::OverviewEffect 1 318,278
+Verified 14 themed pointers at 165%, toolbar placement and resize
+PASS cursor165  ·    ·  ['KWin::OverviewEffect']
+Test home build/run-dzzn1l
+true
+default 3 1 1
+desktop 1 600,400
+desktop 1 1140,746
+desktop 1 342,67
+KWin::OverviewEffect 1 342,67
+KWin::OverviewEffect 1 1104,694
+KWin::OverviewEffect 1 505,331
+true
+KWin::OverviewEffect 1 505,331
+Verified move, edge resize, mode persistence, menu cancellation, reverse drag, input release and reload
+PASS interaction  ·  480x320, 505x290  ·  ['KWin::OverviewEffect']
+Test home build/run-wHgTw4
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 317,292
+KWin::OverviewEffect 1 1110,640
+Verified completed menu drag, move, resize, Escape, interrupted drag and independent quick shots
+PASS remember  ·  107x82, 485x310, 1200x800, 560x396  ·  ['KWin::OverviewEffect']
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 275,256.25
+KWin::OverviewEffect 1 275,256.25
+Verified exact area after a fresh KWin start, temporary scale change and return to Overview
+PASS reopen  ·  107x82, 485x310, 1200x800, 560x396, 370x340  ·  ['KWin::OverviewEffect']
+Test home build/run-L4QGsg
+536870916
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 600,400
+KWin::OverviewEffect 1 800,610
+KWin::OverviewEffect 1 800,610
+KWin::OverviewEffect 1 590,510
+KWin::OverviewEffect 1 530,460
+KWin::OverviewEffect 1 530,460
+KWin::OverviewEffect 1 818,734
+desktop 1 818,734
+desktop 2 1030,680
+Verified 720x468 video, 61 frames, audio=True
+PASS suite  ·  570x480, 560x396, 1200x800, 450x365  ·  ['KWin::OverviewEffect', 'desktop']
+Test home build/run-n4Ww4u
+536870916
+true
+default 3 1 1
+KWin::OverviewEffect 1 1120,40
+desktop 1 1120,40
+desktop 1 300,250
+Verified 1200x800 video, 64 frames, audio=False
+Verified 660x378 video, 59 frames, audio=True
+PASS record  ·    ·  ['KWin::OverviewEffect', 'desktop']
+Test home build/run-3DWpzP
+true
+default 3 1 1
+kscreen.doctor: Set output position QPoint(1200,0)
+Screenshot_2026-12-14_15-22-08-273_275a6.png 660x330
+Screenshot_2026-12-14_15-22-09-114_91c21.png 330x248
+Screenshot_2026-12-14_15-22-09-837_a4092.png 5247x2178
+KWin::OverviewEffect 1 1300,450
+KWin::OverviewEffect 1 550,300
+default 2.66667 0.666667 1.5
+KWin::OverviewEffect 1 2411,1254
+KWin::OverviewEffect 1 620,242
+desktop 1 620,242
+Disabling output 1
+desktop 1 620,242
+PASS outputs  ·  660x330, 330x248, 5247x2178, 660x330, 1980x1320  ·  ['KWin::OverviewEffect', 'desktop']
+Test home build/run-ZQUHbq
+536870916
+true
+capitaine-cursors 4 2 1
+	Geometry: 0,0 1862x1164
+	Scale: 1.65
+capitaine-cursors 4 2 1.5
+KWin::OverviewEffect 1 733,1098
+Screenshot_2026-12-14_15-22-19-132_99a80.png 3072x1920
+Screenshot_2026-12-14_15-22-20-632_5bbe2.png 3072x1920
+KWin::OverviewEffect 1 835,580
+Verified 3072x1920 video, 80 frames, audio=False
+PASS native  ·  3072x1920, 3072x1920, 825x611  ·  ['KWin::OverviewEffect']
+Test home build/run-qjOyBS
+true
+default 3 1 1
+desktop 1 586,400
+KWin::OverviewEffect 1 1040,687
+desktop 2 1040,687
+PASS window  ·  560x396, 560x396  ·  ['KWin::OverviewEffect', 'desktop']
+Test home build/run-kNMKJR
+true
+default 3 1 1
+desktop 1 600,400
+desktop 2 1140,746
+desktop 2 745,504
+Verified 6 distinct tools, 6 undos, 6 redos, 13 clipboard/file pairs and unchanged original
+PASS markup  ·  460x280  ·  []
+Test home build/run-BRMXwN
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 708,734
+KWin::OverviewEffect 1 1140,746
+KWin::OverviewEffect 1 774,516
+Verified display change, helper failure, clipboard failure, preview expiry and recovery
+PASS recovery  ·  444x274, 444x274  ·  ['KWin::OverviewEffect']
+Test home build/run-kAHNHs
+true
+default 3 1 1
+Switch windows to refresh the keyd application mapper.
+Switch windows to refresh the keyd application mapper.
+Switch windows to refresh the keyd application mapper.
+KWin::OverviewEffect 1 500,385
+Switch windows to refresh the keyd application mapper.
+kbuildsycoca6 running...
+Framecut removed. Saved screenshots and recordings were left in place.
+KWin::OverviewEffect 1 500,385
+PASS install  ·  320x240, 1200x800  ·  ['KWin::OverviewEffect']
+Test home build/run-FV35GE
+true
+default 3 1 1
+Initial version 2.1
+Framecut is active. Finish the capture or dismiss the preview first.
+Switch windows to refresh the keyd application mapper.
+Loaded Framecut 2.2  67190a122a70  ·  previous e8afbc3aab70
+The requested Framecut release is already loaded.
+KWin::OverviewEffect 1 813,728
+Switch windows to refresh the keyd application mapper.
+Loaded Framecut 2.1  e8afbc3aab70  ·  previous 67190a122a70
+Switch windows to refresh the keyd application mapper.
+Loaded Framecut 2.2  67190a122a70  ·  previous e8afbc3aab70
+KWin::OverviewEffect 1 1137,747
+Switch windows to refresh the keyd application mapper.
+kbuildsycoca6 running...
+Framecut removed. Saved screenshots and recordings were left in place.
+KWin::OverviewEffect 1 1137,747
+PASS upgrade  ·  720x468  ·  ['KWin::OverviewEffect']
+Test home build/run-UyE0s4
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 600,400
+KWin::OverviewEffect 1 800,610
+KWin::OverviewEffect 1 800,610
+KWin::OverviewEffect 1 590,510
+KWin::OverviewEffect 1 813,728
+PASS startup  ·  570x480  ·  ['KWin::OverviewEffect']
+
+make demo
+Test home build/run-fEomNJ
+true
+capitaine-cursors 4 2 1
+KWin::OverviewEffect 1 915,660
+KWin::OverviewEffect 1 1010,460
+PASS demo  ·  650x420, 560x396  ·  ['KWin::OverviewEffect']
+
+Offline mapper checks using keyd v2.6.0
+default 6 exact number-row sequences and 10 unchanged unrelated combinations
+org.kde.konsole 6 exact number-row sequences and 10 unchanged unrelated combinations
+com.mitchellh.ghostty 6 exact number-row sequences and 10 unchanged unrelated combinations
+alacritty 6 exact number-row sequences and 10 unchanged unrelated combinations
+google-chrome 6 exact number-row sequences and 10 unchanged unrelated combinations
+PASS keyd v2.6.0 offline: 30 capture and 50 other combinations
+
+Installed copy in private sessions
+Test home build/run-pkynfD
+Testing installed Framecut plugin in private KWin
+536870916
+true
+default 3 1 1
+desktop 2 600,400
+FramecutFullScreen=none,Alt+#\tMeta+Shift+F9,Capture Entire Desktop
+FramecutRegion=Ctrl+Alt+R,Alt+$\tMeta+Shift+F10,Capture Region or Window
+FramecutControls=Alt+^,Alt+%\tMeta+Shift+F11,Show Controls or Stop Recording
+desktop 1 704,715
+KWin::OverviewEffect 1 1137,747
+KWin::OverviewEffect 1 564,731
+Verified 1200x800 video, 72 frames, audio=False
+Verified KDE Apply, six disabled defaults, live remaps, selection switching and recording stop
+PASS settings  ·  400x262  ·  ['KWin::OverviewEffect']
+Testing installed Framecut plugin in private KWin
+true
+default 3 1 1
+FramecutFullScreen=none,Alt+#\tMeta+Shift+F9,Capture Entire Desktop
+FramecutRegion=Ctrl+Alt+R,Alt+$\tMeta+Shift+F10,Capture Region or Window
+FramecutControls=Alt+^,Alt+%\tMeta+Shift+F11,Show Controls or Stop Recording
+desktop 2 600,400
+desktop 1 704,715
+FramecutFullScreen=Ctrl+Alt+G,Alt+#\tMeta+Shift+F9,Capture Entire Desktop
+KWin::OverviewEffect 1 704,715
+KWin::OverviewEffect 1 693,528
+Verified disabled and custom shortcuts after fresh login and reassigning the desktop action
+PASS reloadkeys  ·  400x262, 418x218, 1200x800  ·  ['KWin::OverviewEffect']
+Test home build/run-cnABwK
+Testing installed Framecut plugin in private KWin
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 317,292
+KWin::OverviewEffect 1 1110,640
+Verified completed menu drag, move, resize, Escape, interrupted drag and independent quick shots
+PASS remember  ·  107x82, 485x310, 1200x800, 560x396  ·  ['KWin::OverviewEffect']
+Testing installed Framecut plugin in private KWin
+true
+default 3 1 1
+desktop 1 600,400
+KWin::OverviewEffect 1 275,256.25
+KWin::OverviewEffect 1 275,256.25
+Verified exact area after a fresh KWin start, temporary scale change and return to Overview
+PASS reopen  ·  107x82, 485x310, 1200x800, 560x396, 370x340  ·  ['KWin::OverviewEffect']
+Test home build/run-UtOrzN
+Testing installed Framecut plugin in private KWin
+536870916
+true
+capitaine-cursors 4 2 1
+	Geometry: 0,0 1862x1164
+	Scale: 1.65
+capitaine-cursors 4 2 1.5
+KWin::OverviewEffect 1 733,1098
+Screenshot_2026-12-14_15-24-36-571_2de39.png 3072x1920
+Screenshot_2026-12-14_15-24-38-066_9ce68.png 3072x1920
+KWin::OverviewEffect 1 835,580
+Verified 3072x1920 video, 80 frames, audio=False
+PASS native  ·  3072x1920, 3072x1920, 825x611  ·  ['KWin::OverviewEffect']

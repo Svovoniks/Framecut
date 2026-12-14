@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Optional. Download without installing or modifying a pacman database.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+read -r url hash < <(pacman -Sp --print-format '%l %h' wl-clipboard | tail -1)
+[[ "$url" = https://* && "$hash" =~ ^[0-9a-f]{64}$ ]]
+file=$(mktemp "$PWD/build/wl-clipboard.XXXXXX")
+trap 'rm -f "$file"' EXIT
+curl --fail --location --max-time 45 "$url" -o "$file"
+echo "$hash  $file" | sha256sum -c -
+bsdtar -xf "$file" -C build --strip-components=2 usr/bin/wl-copy usr/bin/wl-paste

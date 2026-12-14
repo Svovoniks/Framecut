@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+  <title>Framecut</title>
+  <desc>A white F and capture corner surround a coral recording dot on a blue tile.</desc>
+  <defs>
+    <linearGradient id="rim" x1="30" y1="8" x2="160" y2="248" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6df9ff"/>
+      <stop offset=".33" stop-color="#00baff"/>
+      <stop offset=".78" stop-color="#0053fc"/>
+      <stop offset="1" stop-color="#0036de"/>
+    </linearGradient>
+    <linearGradient id="enamel" x1="70" y1="0" x2="218" y2="241" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00bafa"/>
+      <stop offset=".32" stop-color="#047dff"/>
+      <stop offset=".66" stop-color="#0037e7"/>
+      <stop offset="1" stop-color="#0311af"/>
+    </linearGradient>
+    <radialGradient id="light" cx="33" cy="24" r="151" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#57f5ff" stop-opacity=".85"/>
+      <stop offset=".5" stop-color="#00cfff" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#00acff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="record" x1="130" y1="131" x2="154" y2="173" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff6146"/>
+      <stop offset="1" stop-color="#ff3a31"/>
+    </linearGradient>
+    <path id="tile" d="M88 8H168C201 8 217 11 231 25S248 55 248 88V168C248 201 245 217 231 231S201 248 168 248H88C55 248 39 245 25 231S8 201 8 168V88C8 55 11 39 25 25S55 8 88 8Z"/>
+  </defs>
+  <use xlink:href="#tile" fill="url(#rim)"/>
+  <g transform="translate(2.56 2.56) scale(.98)">
+    <use xlink:href="#tile" fill="url(#enamel)"/>
+    <use xlink:href="#tile" fill="url(#light)"/>
+  </g>
+  <g fill="#fff">
+    <path d="M44 69C44 55.2 55.2 44 69 44H207C209 44 209.8 46 208.5 47.5L186.5 72.5C185.6 73.5 184.5 74 183 74H81C77.1 74 74 77.1 74 81V98H120C123.3 98 126 100.7 126 104V118C126 121.3 123.3 124 120 124H74V181C74 187.1 69.1 192 63 192H55C48.9 192 44 187.1 44 181Z"/>
+    <path d="M186 125C186 119.5 190.5 115 196 115H202C207.5 115 212 119.5 212 125V190C212 202.2 202.2 212 190 212H114C108.5 212 104 207.5 104 202V196C104 190.5 108.5 186 114 186H179C182.9 186 186 182.9 186 179Z"/>
+  </g>
+  <circle cx="140" cy="152" r="24" fill="url(#record)"/>
+</svg>

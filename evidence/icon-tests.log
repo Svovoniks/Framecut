@@ -1,0 +1,27 @@
+Framecut 2.2 • Layers • 14 December 2026
+
+Qt SVG rendering at each square icon size. Peak glint is the highest minimum of red and green in the sparkle area, from 0 to 255.
+16 px    lavender pixels 129 peak glint 221
+22 px    lavender pixels 264 peak glint 219
+24 px    lavender pixels 301 peak glint 242
+32 px    lavender pixels 561 peak glint 238
+36 px    lavender pixels 718 peak glint 249
+48 px    lavender pixels 1298 peak glint 249
+64 px    lavender pixels 2316 peak glint 249
+96 px    lavender pixels 5281 peak glint 249
+128 px    lavender pixels 9391 peak glint 249
+256 px    lavender pixels 37461 peak glint 249
+512 px    lavender pixels 150076 peak glint 249
+1024 px    lavender pixels 598847 peak glint 249
+
+PASS transparent corners and contrast between panes at all sizes
+PASS KDE lookup returned an exact copy of the tested SVG
+PASS blue to lavender transition in KDE Shortcuts at 165%
+PASS editor and Overview in isolated Plasma sessions
+
+Virtual Wayland sessions
+PASS install  ·  320x240, 1200x800  ·  ['KWin::OverviewEffect']
+PASS upgrade  ·  720x468  ·  ['KWin::OverviewEffect']
+PASS settings  ·  400x262  ·  ['KWin::OverviewEffect']
+PASS reloadkeys  ·  400x262, 418x218, 1200x800  ·  ['KWin::OverviewEffect']
+PASS markup  ·  460x280  ·  []

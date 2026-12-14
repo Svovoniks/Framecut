@@ -1,0 +1,139 @@
+<img src="assets/org.framecut.Capture.svg" width="72" height="72" alt="Framecut logo">
+
+# Framecut
+
+A screenshot and screen recorder for this CachyOS Plasma 6 Wayland setup. The selector, toolbar, preview and recording timer are painted inside KWin. An ordinary Qt window opens only for explicit editing.
+
+[Watch the live Overview test](evidence/overview-demo.mp4) · [See the controls at 165%](evidence/toolbar-165.png) · [Test results and limits](TESTING.md)
+
+**Framecut 2.2, 14 December 2026** adds configurable global shortcuts to KDE System Settings. Changes apply immediately on the desktop and in Overview. The controls still remember the last selected area across sessions.
+
+## Changing the shortcuts
+
+1. Open **System Settings → Keyboard → Shortcuts**. Search for **Framecut** and select it under **Applications**. The command `systemsettings kcm_keys` opens the same page.
+2. Expand the action you want. Uncheck any default you want to replace. Under **Custom shortcuts**, click **Add…** and press the new keys.
+3. Click **Apply**. To disable an action completely, uncheck both defaults and remove its custom keys. To restore it, check the desired defaults again and apply.
+
+On the US keyboard layout, KDE displays the character produced by Shift and a digit. Each number-row binding and its function-key alternative can be changed independently.
+
+| Action in [KDE Shortcuts](evidence/shortcuts.png) | Keys on this keyboard | Shown in KDE | Alternative |
+| --- | --- | --- | --- |
+| Capture Entire Desktop | Alt+Shift+3 | `Alt+#` | Meta+Shift+F9 |
+| Capture Region or Window | Alt+Shift+4 | `Alt+$` | Meta+Shift+F10 |
+| Show Controls or Stop Recording | Alt+Shift+5 | `Alt+%` | Meta+Shift+F11 |
+
+If another action already owns a default, Framecut leaves it unchecked on first registration. On this laptop, the function row can send a screenshot key to Spectacle. Use the number row or a custom shortcut that KDE records correctly. Existing keyd application rules may translate other combinations before KDE receives them.
+
+## Using Framecut
+
+| Keys after installation | Action |
+| --- | --- |
+| Alt+Shift+3 or Meta+Shift+F9 | Save and copy the whole workspace across displays. |
+| Alt+Shift+4 or Meta+Shift+F10 | Drag in either direction and release to save and copy an area. Tap Space before dragging to select a window, then click its live thumbnail or desktop window. Space switches back. |
+| Alt+Shift+5 or Meta+Shift+F11 | Open the floating controls with your last area selected. During recording, press again to stop. |
+| Escape | Cancel selection, including mid-drag. During recording, stop and save. |
+| Tab, Shift+Tab and Enter | Select the next or previous mode and confirm. |
+| A in a recording mode | Open audio choices. Use arrows and Enter to choose. Escape closes the list. |
+| Right click | Cancel selection or dismiss a preview. |
+
+From left to right, the palette offers Close, capture screen, window or area, record screen or area, and the final Capture or Record button. Hover for names. Click a display or window directly to capture it. Drag inside an area to move it, drag any edge or corner to resize it, or draw outside to replace it. The area survives mode changes. The readout shows logical pixels. The palette steps aside while dragging and chooses the opposite edge of the display if it would cover the pointer. The controls stay put as you move toward them.
+
+Release the mouse after drawing, moving or resizing the area to remember it. You can then press Escape without taking a screenshot. Escape during a drag discards the unfinished change. Quick Alt+Shift+4 captures, windows and full displays leave the menu’s area alone.
+
+Framecut stores the rectangle in logical pixels relative to the display containing the largest part of it. If that display disappears or shrinks, the menu fits the selection on an available display. Opening the menu alone preserves the original coordinates. To choose another area, drag from outside the current selection.
+
+Audio starts off each time you open the palette. Open the speaker button or press A to choose No audio, Microphone (default input) or System audio (default output monitor). The timer starts with the first video frame. Click it to stop and save. Screen and area recordings include the desktop cursor and exclude Framecut’s controls. Screenshots omit the cursor.
+
+PNG files go to the XDG Pictures directory under `Screenshots`. MP4 files go to the XDG Videos directory under `Recordings`. Each capture gets a unique name and user-only file permissions. A PNG is also copied to the Wayland clipboard through `wl-copy`. If copying fails, the preview says “Saved only”. Videos are file-only.
+
+Click the thumbnail within six seconds to annotate. In Overview, editing waits until you leave Overview yourself. Use the toolbar or press 1 through 6 with the canvas focused to select pen, arrow, box, highlight, opaque cover or text. The editor supports color, line width, undo and redo. Ctrl+S saves a separate flattened PNG and copies it. The original remains on disk and may remain in clipboard history. Close the editor to discard unsaved changes.
+
+## Build and test
+
+Run from this workspace as the desktop user. Use the installed KWin headers and libraries. The build targets KWin 6.7.4, Qt 6.11 and OpenGL. The KWin plugin interface is versioned, so rebuild and rerun the tests after upgrades.
+
+```sh
+make -j3
+# Only needed if wl-clipboard is missing from PATH and build/
+tests/clipboard-tools
+make test
+make demo
+```
+
+The local build needs GCC with C++23, make, Python 3, pkgconf, KWin development headers, Qt 6 base and declarative, KDE Frameworks Config, CoreAddons, GlobalAccel and WindowSystem, libdrm, libepoxy, Wayland with wayland-scanner, PipeWire and KPipeWire. Recording uses FFmpeg with libx264 and Pulse support, and pipewire-pulse for audio. The clipboard uses a system wl-copy or the existing `~/.local/lib/area-shot/wl-copy` fallback. The test tools are private to the build directory.
+
+The tests also use dbus-run-session, qdbus6, kcmshell6 with Plasma’s kcm_keys module, kscreen-doctor, kbuildsycoca6, kwriteconfig6, kreadconfig6, desktop-file-validate, Python 3 with Pillow, the Capitaine cursor theme, ImageMagick, ffprobe, WirePlumber, pactl and wl-paste. The optional clipboard-tools script downloads the repository's wl-clipboard package with curl, checks the SHA-256 from the existing pacman database and extracts two executables with bsdtar. It performs no package transaction. `make clean` removes the entire generated build directory, including test homes and downloaded tools.
+
+The binaries are `build/kwin/effects/plugins/framecut.so` and `build/framecut`. The second is a companion executable invoked by the effect. Only the isolated tests load the input driver from `build/test-plugins`.
+
+## App icon
+
+**Layers**, the [scalable logo](assets/org.framecut.Capture.svg) with overlapping lavender panes, appears in [KDE Shortcuts](evidence/shortcuts-165.png) and on the [annotation editor in Overview](evidence/layers-overview.png). The [1024 × 1024 PNG](assets/Framecut.png) has a transparent background. See [Artwork](assets/ARTWORK.md) for the original concept and export instructions.
+
+New installations include Layers. To apply it to an existing managed installation, run `./setup icon`. To return to the blue F, run `./setup blue-icon`. For KDE’s camera, run `./setup restore-icon`. These commands refresh the KDE service cache without reloading the effect. Reopen any windows that still show the previous icon. The next `./setup update` also upgrades the stock camera or blue F to Layers. The installer preserves a different user-supplied SVG at the target path.
+
+## Update the installed version
+
+From this project, run `./setup update` with the tested build and an idle, loaded Framecut. The updater saves both binaries under `~/.local/lib/framecut/versions/`, switches the helper and plugin files atomically, reloads just Framecut and checks the version and KDE action registrations. The plugin uses a new canonical filename for each release because Qt can retain a previous shared library after unload. The helper keeps its registered executable path.
+
+On upgrades from a managed 2.1 installation, the updater replaces the three keyd function-key aliases with explicit pass-through rules. Switch windows once to refresh the mapper. It preserves unrelated rules, service settings and pre-existing custom shortcuts. If the managed block has been edited, the updater leaves it alone and reports that custom keyd mappings may still apply.
+
+Check the running version with `qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.debug framecut version`. The current release returns `2.2`. To list the actions, run `qdbus6 org.kde.kglobalaccel /component/framecut org.kde.kglobalaccel.Component.shortcutNames`.
+
+## First installation
+
+This is native code in the compositor process. A compositor crash can end a Wayland session. Save work first. Use the nested tests before trying the effect on your session. No sudo is needed.
+
+1. Run `./setup install`. It stages the effect and companion, registers the companion's requested KDE screenshot and screencast interfaces, enables the effect for the next login, and refreshes KDE's service cache and the user systemd manager. Existing shortcut files stay in place.
+2. Sign out and back in normally when convenient. The installer never replaces or restarts KWin. Confirm that the following command prints `true`.
+
+   ```sh
+   qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded framecut
+   ```
+
+3. Check the version and look for the three actions in KDE Shortcuts. If the load check fails, leave keyd alone and inspect `journalctl --user -b -u plasma-kwin_wayland.service`. Check the KWin version and OpenGL backend.
+4. Only for this laptop’s documented keyd setup, run `./setup keys` and switch windows. This requires a loaded effect and the expected original keyd entries. It backs up the user file and changes only the three screenshot shortcuts under `[*]`. The rules pass through Alt+Shift+3, 4 and 5 to KDE. The system-level fallback in `/etc/keyd/clipboard.conf`, Spectacle actions and area-shot files stay in place.
+
+The per-user installer assumes this machine's standard home paths, Plasma systemd user service and no existing custom QT_PLUGIN_PATH for that service. Its files and settings are listed below.
+
+| Location | Purpose |
+| --- | --- |
+| `~/.local/lib/framecut/framecut` | Qt capture, encoding and markup helper |
+| `~/.local/lib/framecut/plugins/kwin/effects/plugins/framecut.so` | KWin effect, linked to a versioned copy after an update |
+| `~/.local/lib/framecut/versions/` and `~/.local/lib/framecut/rollback` | Matched helper and effect pairs, plus the previous revision identifier |
+| `~/.local/lib/framecut/installed` | Installation marker |
+| `$XDG_STATE_HOME/framecut/selection.ini` (normally `~/.local/state/framecut/selection.ini`) | The last Alt+Shift+5 rectangle, display name and whether the area spans outputs. Contains no captured pixels. |
+| `~/.local/share/applications/org.framecut.Capture.desktop` | Hidden service entry with ScreenShot2 and zkde_screencast_unstable_v1 requests |
+| `~/.local/share/icons/hicolor/scalable/apps/org.framecut.Capture.svg` | Scalable app icon for KDE |
+| `~/.config/systemd/user/plasma-kwin_wayland.service.d/framecut.conf` | Adds the private plugin directory through QT_PLUGIN_PATH for the Plasma KWin service |
+| `~/.config/kwinrc` | Sets `framecutEnabled=true` under `[Plugins]` |
+| `~/.config/kglobalshortcutsrc` | KDE stores the three configurable actions under `[framecut]` |
+| `~/.config/keyd/app.conf` and `~/.local/lib/framecut/keyd-before.conf` | Optional mapper change and recovery copy |
+
+## Rollback and recovery
+
+Stop recording first, dismiss any preview and close the editor. To return to the last installed pair, run `./setup rollback` from the project. When returning to 2.1, the updater restores the three managed keyd aliases. Switch windows to refresh them. KDE keeps your shortcut choices for a later `./setup update`. Older versions ignore those choices.
+
+To restore just the original keys, run `./setup restore-keys` and switch windows. The script preserves edits to unrelated lines. If the shortcut block was edited since activation, it stops and identifies the backup for manual merging.
+
+For complete removal, run `./setup remove`. It restores managed keys if needed, unloads the effect, unregisters the three Framecut actions, removes the enabled setting, saved area and managed files, and refreshes caches. Switch windows to refresh keyd. The private plugin search path leaves KWin's environment at the next normal login. Saved captures remain.
+
+If login fails, use a text console such as Ctrl+Alt+F3, sign in as the same user and disable discovery before the next graphical login.
+
+```sh
+rm -f ~/.config/systemd/user/plasma-kwin_wayland.service.d/framecut.conf
+kwriteconfig6 --file kwinrc --group Plugins --key framecutEnabled --type bool false
+systemctl --user daemon-reload
+```
+
+Run `./setup remove` from this workspace once the session is available again. If keyd had been switched, restore the original two bindings from the recovery copy before relying on Spectacle and area-shot.
+
+## Implementation
+
+- `src/framecut.cpp` registers three QActions with KGlobalAccel under the Framecut component. KDE handles shortcut matching and persistence. The selection filter passes current bindings through to KDE while it handles local controls such as Escape and Space. It stays at KWin's WindowSelector priority for pointer and keyboard input over Overview. The effect never takes over the active full-screen effect or toggles Overview.
+- `src/layout.cpp` owns output-relative hit boxes, placement and cursor shapes. `src/overlay.cpp` draws translucent dimming, borders and small Qt-painted tiles after KWin paints the live scene. The native cursor is suppressed during selection and over passive controls. Framecut paints the themed sprite with its hotspot last and restores the native cursor on exit, timeout and unload. It skips offscreen capture views. The selector creates no client window and stores no desktop screenshot.
+- `src/shot.cpp` uses KWin ScreenShot2 after confirmation. Whole displays use CaptureScreen, regions and multi-display workspaces use CaptureArea, and window picks use CaptureWindow by UUID. Overview hit testing reads the transformed Qt Quick thumbnail geometry.
+- `src/record.cpp` requests an output or logical region through KDE's private Wayland screencast protocol. KPipeWire consumes the stream by object serial. FFmpeg encodes H.264 with optional AAC in a separate process. The input queue is bounded and the last frame can be repeated while content is static. The helper finalizes the MP4 on stop. An interrupted encode may leave a `.part.mp4` file.
+- `src/editor.cpp` stores marks in image coordinates and renders them at the original resolution. `src/files.cpp` handles PNG saving and clipboard transfer.
+
+The project code is GPL-2.0-or-later. The included KDE screencast XML comes from plasma-wayland-protocols 1.23.0-1 under LGPL-2.1-or-later. See `LICENSES/`.
