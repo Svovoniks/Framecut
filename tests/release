@@ -37,7 +37,11 @@ done
 for test in probe install; do
     if ! tests/nested "$test"; then
         for log in build/run-*/{setup,kwin,pulse}.log; do
-            if [[ -f "$log" ]]; then echo "$log"; tail -80 "$log"; fi
+            if [[ -f "$log" ]]; then
+                echo "$log"
+                head -40 "$log"
+                if [[ $(wc -l < "$log") -gt 40 ]]; then tail -40 "$log"; fi
+            fi
         done
         exit 1
     fi
