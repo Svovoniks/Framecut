@@ -2,11 +2,25 @@
 
 # Framecut
 
-A screenshot and screen recorder for this CachyOS Plasma 6 Wayland setup. The selector, toolbar, preview and recording timer are painted inside KWin. An ordinary Qt window opens only for explicit editing.
+A screenshot and screen recorder for KDE Plasma 6 on Wayland. The selector, toolbar, preview and recording timer are painted inside KWin, including over live Overview. An ordinary Qt window opens only for explicit editing.
 
 [Watch the live Overview test](evidence/overview-demo.mp4) · [See the controls at 165%](evidence/toolbar-165.png) · [Test results and limits](TESTING.md)
 
-**Framecut 2.2, 14 December 2026** adds configurable global shortcuts to KDE System Settings. Changes apply immediately on the desktop and in Overview. The controls still remember the last selected area across sessions.
+## Download and install
+
+**[Download Framecut from GitHub Releases](https://github.com/Svovoniks/Framecut/releases/latest)** · [Requirements and installation](INSTALL.md)
+
+Prebuilt archives target Arch Linux and compatible x86-64 systems such as CachyOS, with Plasma Wayland and OpenGL. Check your KWin version first.
+
+```sh
+kwin_wayland --version
+```
+
+1. Under **Assets**, download the **Framecut** `.tar.gz` matching your exact KWin version. The automatic **Source code** downloads require a compiler.
+2. Extract the archive and open a terminal in the extracted folder. Run `./setup check` and then `./setup install` as your regular user. Save your work and sign out and back in.
+3. Press **Alt+Shift+5** for controls. There is no launcher entry. Keep the folder for `./setup remove`.
+
+The effect runs inside the compositor. If your version is missing, [build locally](#build-and-test) and test in an isolated session before installation. After upgrading KWin, check for a matching build.
 
 ## Changing the shortcuts
 
@@ -50,7 +64,7 @@ Click the thumbnail within six seconds to annotate. In Overview, editing waits u
 
 ## Build and test
 
-Run from this workspace as the desktop user. Use the installed KWin headers and libraries. The build targets KWin 6.7.4, Qt 6.11 and OpenGL. The KWin plugin interface is versioned, so rebuild and rerun the tests after upgrades.
+Run as the desktop user with the installed KWin headers and libraries. The release workflow targets KWin 6.7.4 and 6.8.4 with OpenGL. The KWin plugin interface is versioned, so rebuild and rerun the tests after upgrades.
 
 ```sh
 make -j3
@@ -78,7 +92,7 @@ From this project, run `./setup update` with the tested build and an idle, loade
 
 On upgrades from a managed 2.1 installation, the updater replaces the three keyd function-key aliases with explicit pass-through rules. Switch windows once to refresh the mapper. It preserves unrelated rules, service settings and pre-existing custom shortcuts. If the managed block has been edited, the updater leaves it alone and reports that custom keyd mappings may still apply.
 
-Check the running version with `qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.debug framecut version`. The current release returns `2.2`. To list the actions, run `qdbus6 org.kde.kglobalaccel /component/framecut org.kde.kglobalaccel.Component.shortcutNames`.
+Check the running version with `qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.debug framecut version`. To list the actions, run `qdbus6 org.kde.kglobalaccel /component/framecut org.kde.kglobalaccel.Component.shortcutNames`.
 
 ## First installation
 

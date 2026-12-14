@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "overlay.h"
-#include <effect/effect.h>
-#include <effect/effecthandler.h>
+#include "screeneffect.h"
 #include <effect/quickeffect.h>
 #include <core/renderviewport.h>
 #include <input_event.h>
@@ -84,7 +83,7 @@ QProcessEnvironment environment()
 }
 } // namespace
 
-class Framecut : public Effect
+class Framecut : public ScreenEffect
 {
     // Effect already has void pointerMotion() etc. The separate filter lets Overview
     // retain its own grabs and full-screen effect identity throughout the operation.
@@ -762,10 +761,8 @@ class Framecut : public Effect
         }
         effects->prePaintScreen(data);
     }
-    void paintScreen(const RenderTarget &rt, const RenderViewport &vp, int mask, const Region &r,
-                     LogicalOutput *out) override
+    void afterPaint(const RenderTarget &, const RenderViewport &vp, LogicalOutput *out) override
     {
-        effects->paintScreen(rt, vp, mask, r, out);
         if (displayPass && isActive() && out && !effects->isScreenLocked())
             ui.draw(vp, out->geometry());
     }

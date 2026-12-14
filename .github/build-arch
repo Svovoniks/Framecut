@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs only in the disposable Arch image started by release.yml.
+set -euo pipefail
+[[ -f /.dockerenv && "$EUID" == 0 && "$SNAPSHOT" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]
+printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$SNAPSHOT" > /etc/pacman.d/mirrorlist
+# Retry interrupted downloads. Keep pacman's package signature checks enabled.
+for attempt in 1 2 3; do
+    if pacman -Syu --noconfirm --needed --noprogressbar \
+        kwin kpipewire qt6-tools kiconthemes breeze-icons ttf-dejavu wl-clipboard \
+        python python-pillow imagemagick desktop-file-utils dbus; then
+        break
+    fi
+    if [[ "$attempt" == 3 ]]; then exit 1; fi
+done
+if [[ ! -s /etc/machine-id ]]; then dbus-uuidgen > /etc/machine-id; fi
+pacman -Q kwin qt6-base kpipewire
+[[ "$(kwin_wayland --version)" == "kwin $KWIN" ]]
+useradd --create-home builder
+mkdir /work
+cp -r /src/. /work/
+chown -R builder:builder /work
+cd /work
+runuser -u builder -- bash -euo pipefail -c '
+    make -j3 test-build build/layout-test
+    build/layout-test
+    tools/package
+    tests/release build/dist/Framecut-*.tar.gz
+'
+cp build/dist/Framecut-*.tar.gz /out/

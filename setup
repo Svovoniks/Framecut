@@ -18,6 +18,30 @@ reload() {
 loaded() {
     [[ "$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded framecut)" = true ]]
 }
+check_build() {
+    local dir=build/kwin/effects/plugins arch kwin installed binary report running
+    [[ -x build/framecut && -f "$dir/framecut.so" && -s "$dir/target" ]] ||
+        die 'Missing build files. Extract the entire release archive or build from source with make.'
+    read -r arch kwin < "$dir/target"
+    [[ "$(uname -m)" == "$arch" ]] || die "This build requires $arch."
+    installed=$(kwin_wayland --version | awk '$1 == "kwin" {print $2}')
+    [[ -n "$kwin" && "$installed" == "$kwin" ]] ||
+        die "This build requires KWin $kwin. Found ${installed:-unknown}. Download a matching build or compile from source."
+    for binary in build/framecut "$dir/framecut.so"; do
+        if ! report=$(LC_ALL=C ldd -r "$binary" 2>&1) || grep -Eq 'not found|undefined symbol' <<< "$report"; then
+            echo "$report" >&2
+            die "Incompatible or missing libraries for $binary. Check your Plasma packages."
+        fi
+    done
+    for program in python3 kbuildsycoca6 kreadconfig6 kwriteconfig6 qdbus6; do
+        command -v "$program" >/dev/null || die "Missing required program: $program"
+    done
+    if [[ "$1" == update ]]; then
+        running=$(qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation | sed -n 's/^KWin version: //p')
+        [[ "$running" == "$kwin" ]] || die "Running KWin differs from $kwin. Sign out and back in first."
+    fi
+    echo "Framecut build matches KWin $kwin on $arch."
+}
 managed_icon() {
     [[ -f "$icon" && ! -L "$icon" ]] && { cmp -s "$artwork" "$icon" || cmp -s "$blue_artwork" "$icon"; }
 }
@@ -55,8 +79,11 @@ set_icon() {
     kbuildsycoca6 --noincremental
 }
 case "${1:-}" in
+check)
+    check_build check
+    ;;
 install)
-    [[ -f build/framecut && -f build/kwin/effects/plugins/framecut.so ]] || die 'Build with make first.'
+    check_build install
     [[ ! -e "$root" && ! -e "$desktop" && ! -e "$dropin" ]] || die 'Existing installation or name conflict. Use ./setup update for a managed installation.'
     [[ -z "$(kreadconfig6 --file kwinrc --group Plugins --key framecutEnabled)" ]] || die 'A framecutEnabled rule already exists. Check kwinrc before installing.'
     [[ "$HOME" =~ ^/[A-Za-z0-9_./-]+$ ]] || die 'This installer requires a simple home directory path.'
@@ -74,6 +101,7 @@ install)
     ;;
 update|rollback)
     [[ -f "$marker" ]] || die 'No managed installation.'
+    if [[ "$1" == update ]]; then check_build update; fi
     migrate_icon=false
     if [[ "$1" == update ]] && { grep -Fxq 'Icon=camera-photo' "$desktop" ||
         { grep -Fxq 'Icon=org.framecut.Capture' "$desktop" && [[ -f "$icon" ]] && cmp -s "$blue_artwork" "$icon"; }; }; then
@@ -118,5 +146,5 @@ remove)
     reload
     echo 'Framecut removed. Saved screenshots and recordings were left in place.'
     ;;
-*) die "Usage: $0 install | update | rollback | icon | blue-icon | restore-icon | keys | restore-keys | remove";;
+*) die "Usage: $0 check | install | update | rollback | icon | blue-icon | restore-icon | keys | restore-keys | remove";;
 esac

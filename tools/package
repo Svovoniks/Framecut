@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Package the release binaries and only the files needed to manage them.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./setup check
+version=$(python3 -c 'import json; print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
+read -r arch kwin < build/kwin/effects/plugins/target
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$kwin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$arch" = x86_64 ]]
+name="Framecut-$version-kwin-$kwin-$arch"
+scratch=$(mktemp -d "$PWD/build/pack-XXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+pkg="$scratch/$name"
+mkdir -p "$pkg" build/dist
+cp --parents setup INSTALL.md org.framecut.Capture.desktop.in src/framecut.json \
+    tools/{keys,update}.py assets/{org.framecut.Capture,framecut-blue}.svg LICENSES/*.txt \
+    build/framecut build/kwin/effects/plugins/{framecut.so,target} "$pkg"
+strip --strip-unneeded "$pkg/build/framecut" "$pkg/build/kwin/effects/plugins/framecut.so"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \
+    -czf "$scratch/$name.tar.gz" -C "$scratch" "$name"
+mv "$scratch/$name.tar.gz" build/dist/
+echo "Packaged build/dist/$name.tar.gz"

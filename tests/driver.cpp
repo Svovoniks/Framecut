@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include <effect/effect.h>
-#include <effect/effecthandler.h>
+#include "screeneffect.h"
 #include <core/rendertarget.h>
 #include <core/renderviewport.h>
 #include <input.h>
@@ -27,7 +26,7 @@ class Device : public InputDevice
     bool isLidSwitch() const override { return false; }
 };
 
-class Driver : public Effect
+class Driver : public ScreenEffect
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.framecut.Driver")
@@ -68,10 +67,8 @@ class Driver : public Effect
         displayPass = data.view && data.view->backendOutput();
         effects->prePaintScreen(data);
     }
-    void paintScreen(const RenderTarget &rt, const RenderViewport &vp, int mask, const Region &r,
-                     LogicalOutput *out) override
+    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, LogicalOutput *out) override
     {
-        effects->paintScreen(rt, vp, mask, r, out);
         if (!displayPass || dump.isEmpty() || !out || (!which.isEmpty() && which != out->name()))
             return;
         QImage im(rt.size(), QImage::Format_RGBX8888);

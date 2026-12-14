@@ -13,10 +13,11 @@ build/driver.moc: tests/driver.cpp tests/driver.json | build
 	/usr/lib/qt6/moc $(CPPFLAGS) $< -o $@
 VERSION = $(shell python3 -c 'import json;print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
 build/fixture/framecut.so: VERSION = fixture
-$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h build/framecut.moc Makefile | $(PLUGINS)
+$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h src/screeneffect.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFRAMECUT_VERSION='"$(VERSION)"' -fvisibility=hidden -fvisibility-inlines-hidden -shared -Wl,-z,defs $(filter %.cpp,$^) -o $@ $(LIBS)
-build/test-plugins/kwin/effects/plugins/driver.so: tests/driver.cpp build/driver.moc | $(PLUGINS)
+	awk -v arch="$$(uname -m)" '/^#define KWIN_PLUGIN_VERSION_STRING / {gsub(/"/,"",$$3); print arch, $$3}' /usr/include/kwin/config-kwin.h > $(@D)/target
+build/test-plugins/kwin/effects/plugins/driver.so: tests/driver.cpp src/screeneffect.h build/driver.moc | $(PLUGINS)
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -shared -Wl,-z,defs $(filter %.cpp,$^) -o $@ $(LIBS)
 build/pulse: tests/pulse.cpp | build

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Exercise the exact archive from the build. Never point setup at the real desktop.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+test "$EUID" != 0
+archive=$1
+root=$PWD
+work=$(mktemp -d "$PWD/build/release-test-XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+tar -xzf "$archive" -C "$work"
+cd "$work/$(basename "$archive" .tar.gz)"
+[[ ! -e build/test-plugins && ! -e build/pulse ]]
+./setup check
+# Even on failure the test has an isolated home, bus and runtime directory.
+mkdir "$work/home" "$work/runtime"
+chmod 700 "$work/runtime"
+target=build/kwin/effects/plugins/target
+cp "$target" "$work/target"
+for wrong in "$(uname -m) 0.0.0" "wrong-cpu $(cut -d' ' -f2 "$work/target")"; do
+    echo "$wrong" > "$target"
+    if env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/runtime" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+        dbus-run-session -- ./setup install > "$work/log" 2>&1; then
+        echo 'Unexpectedly installed a mismatched build' >&2
+        exit 1
+    fi
+    grep -F 'This build requires' "$work/log"
+    # KWin's --version may create an empty .config directory.
+    [[ -z "$(find "$work/home" ! -type d -print -quit)" ]]
+done
+cp "$work/target" "$target"
+# Add the isolated test harness only after unpacking. Leave both binaries untouched.
+cp -r "$root/tests" .
+cp -r "$root/build/test-plugins" "$root/build/pulse" build/
+for tool in wl-copy wl-paste; do
+    if [[ -x "$root/build/$tool" ]]; then cp "$root/build/$tool" build/; fi
+done
+for test in probe install; do
+    if ! tests/nested "$test"; then
+        for log in build/run-*/{setup,kwin,pulse}.log; do
+            if [[ -f "$log" ]]; then echo "$log"; tail -80 "$log"; fi
+        done
+        exit 1
+    fi
+done

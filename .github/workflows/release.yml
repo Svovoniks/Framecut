@@ -1,0 +1,98 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Arch x86-64 / KWin ${{ matrix.kwin }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kwin: '6.7.4'
+            snapshot: '2026/08/17'
+            # Official archlinux:base-devel-20260816.0.574111
+            image: archlinux@sha256:714acd1eef9ae997d95691b1c5220ada0076185b77857c1813f02de0fa83cf7b
+          - kwin: '6.8.4'
+            snapshot: '2026/12/12'
+            # Official archlinux:base-devel from 2026-12-07
+            image: archlinux@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate version and export tracked files
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Release tag must be v$version"
+            exit 1
+          fi
+          mkdir source dist
+          git archive HEAD | tar -xf - -C source
+      - name: Build, package and test the download in virtual KWin
+        env:
+          KWIN: ${{ matrix.kwin }}
+          SNAPSHOT: ${{ matrix.snapshot }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          docker run --rm --init --shm-size=512m \
+            -v "$PWD/source:/src:ro" -v "$PWD/dist:/out" \
+            -e KWIN -e SNAPSHOT -e SOURCE_DATE_EPOCH \
+            "$IMAGE" bash /src/.github/build-arch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framecut-${{ matrix.kwin }}
+          path: dist/Framecut-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: framecut-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the assets and publish the existing tag
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          files=(Framecut-"${tag#v}"-kwin-*-x86_64.tar.gz)
+          [[ ${#files[@]} -eq 2 ]]
+          for file in "${files[@]}"; do gzip -t "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat > notes.md <<'END'
+          **KDE Plasma Wayland · Arch Linux and compatible x86-64 systems**
+
+          1. Run `kwin_wayland --version`. Download the **Framecut** archive below that matches all three version numbers. The automatic source archives require compilation.
+          2. Extract it and open a terminal in the extracted folder.
+          3. Run `./setup check`, then `./setup install` without sudo. Save your work and sign out and back in.
+          4. Press **Alt+Shift+5** for controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the desktop.
+
+          Keep the folder for `./setup remove`. Use `./setup update` for an existing, loaded installation. The effect runs inside KWin. Use only a matching build.
+          END
+          printf '\n[Requirements and installation](https://github.com/%s/blob/%s/INSTALL.md) · [Source and recovery](https://github.com/%s/tree/%s)\n' \
+            "$GH_REPO" "$tag" "$GH_REPO" "$tag" >> notes.md
+          gh release create "$tag" --verify-tag --title "Framecut ${tag#v}" \
+            --notes-file notes.md "${files[@]}" SHA256SUMS
