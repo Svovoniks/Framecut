@@ -91,12 +91,16 @@ state() {
     [[ "$actual" == "$1 $2 "* ]]
 }
 wait_state() {
-    local limit=$((SECONDS + 30))
-    while (( SECONDS < limit )); do
-        if [[ "$(drv state)" == "$1 $2 "* ]]; then return 0; fi
+    # Cold Qt Quick startup in the Arch VM can block a D-Bus query for
+    # longer than its own timeout. Allow another query after that happens.
+    local limit=$((SECONDS + 120)) actual
+    while true; do
+        actual=$(drv state) || actual="no reply"
+        if [[ "$actual" == "$1 $2 "* ]]; then return 0; fi
+        if (( SECONDS >= limit )); then break; fi
         sleep .1
     done
-    echo "Expected $1 with $2 windows, got $(drv state)" >&2
+    echo "Expected $1 with $2 windows, got $actual" >&2
     return 1
 }
 wait_capture() {
