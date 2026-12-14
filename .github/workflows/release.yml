@@ -18,10 +18,12 @@ jobs:
       matrix:
         include:
           - kwin: '6.7.4'
+            graphics: vgem
             snapshot: '2026/08/17'
             # Official archlinux:base-devel-20260816.0.574111
             image: archlinux@sha256:714acd1eef9ae997d95691b1c5220ada0076185b77857c1813f02de0fa83cf7b
           - kwin: '6.8.4'
+            graphics: udmabuf
             snapshot: '2026/12/12'
             # Official archlinux:base-devel from 2026-12-07
             image: archlinux@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062
@@ -39,14 +41,18 @@ jobs:
           mkdir source dist
           git archive HEAD | tar -xf - -C source
       - name: Provide a virtual graphics device for headless OpenGL
+        env:
+          MODULE: ${{ matrix.graphics }}
         run: |
-          if ! sudo modprobe vgem; then
+          if ! sudo modprobe "$MODULE"; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
-            sudo modprobe vgem
+            sudo modprobe "$MODULE"
           fi
           sudo udevadm settle
-          ls -l /dev/dri
+          if [[ "$MODULE" == vgem ]]; then device=/dev/dri; else device=/dev/udmabuf; fi
+          ls -l "$device"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Build, package and test the download in virtual KWin
         env:
           KWIN: ${{ matrix.kwin }}
@@ -54,7 +60,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-          docker run --rm --init --shm-size=512m --device /dev/dri \
+          docker run --rm --init --shm-size=512m --device "$DEVICE" \
             -v "$PWD/source:/src:ro" -v "$PWD/dist:/out" \
             -e KWIN -e SNAPSHOT -e SOURCE_DATE_EPOCH \
             "$IMAGE" bash /src/.github/build-arch

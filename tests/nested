@@ -18,12 +18,7 @@ if [[ "${FRAMECUT_TEST:-}" != isolated ]]; then
     trap 'rm -rf "$runtime"' EXIT
     echo "Test home $home"
     isolated_session() {
-        local graphics=()
-        if [[ -n "${FRAMECUT_TEST_RENDER_NODE:-}" ]]; then
-            graphics+=("KWIN_RENDER_NODES=$FRAMECUT_TEST_RENDER_NODE")
-        fi
         env -i HOME="$home" USER="$(id -un)" LANG=C.UTF-8 PATH="/usr/bin:/bin" XDG_RUNTIME_DIR="$runtime" \
-        "${graphics[@]}" \
         FRAMECUT_TEST=isolated FRAMECUT_INSTALLED="$installed" XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE XDG_MENU_PREFIX=plasma- QT_LOGGING_RULES=KWIN_UTILS.debug=true QT_FORCE_STDERR_LOGGING=1 \
         dbus-run-session --config-file=tests/bus.conf -- "$PWD/tests/nested" "$@"
     }

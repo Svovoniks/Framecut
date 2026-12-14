@@ -20,16 +20,13 @@ pacman -Q kwin qt6-base kpipewire
 if [[ -n "$(getcap /usr/bin/kwin_wayland)" ]]; then setcap -r /usr/bin/kwin_wayland; fi
 [[ "$(kwin_wayland --version)" == "kwin $KWIN" ]]
 useradd --create-home builder
-# Mesa needs vgem's primary node to allocate dumb buffers. KWin 6.8
-# otherwise opens the render node. Card numbers vary across runners.
-for node in /sys/class/drm/card[0-9]*; do
-    [[ -f "$node/dev" && "$(realpath "$node")" == *vgem* ]] || continue
-    export FRAMECUT_TEST_RENDER_NODE="/dev/dri/${node##*/}"
-    chown builder "$FRAMECUT_TEST_RENDER_NODE" /dev/dri/renderD*
-    echo "Using $(realpath "$node")"
-    break
-done
-[[ -c "${FRAMECUT_TEST_RENDER_NODE:?No vgem device found}" ]]
+# Docker creates private device nodes with the host's group IDs. KWin 6.8
+# supports a dedicated software renderer via udmabuf. 6.7 uses vgem.
+if [[ -c /dev/udmabuf ]]; then
+    chown builder /dev/udmabuf
+else
+    find /dev/dri -type c -exec chown builder {} +
+fi
 mkdir /work
 cp -r /src/. /work/
 chown -R builder:builder /work
