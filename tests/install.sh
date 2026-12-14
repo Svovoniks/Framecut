@@ -33,14 +33,17 @@ cmp "$HOME/.config/keyd/app.conf" "$HOME/original"
 ./setup keys
 desktop-file-validate "$HOME/.local/share/applications/org.framecut.Capture.desktop"
 overview
+wait_state KWin::OverviewEffect 1
 alias_key 4
 drv move 180 145
 drv button true
 drv move 500 385
 drv button false
 sleep .7
+wait_capture
 alias_key 3
 sleep .7
+wait_capture
 alias_key 5
 snap alias-panel
 key 1
