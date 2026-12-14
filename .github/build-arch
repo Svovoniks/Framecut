@@ -7,13 +7,16 @@ printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$SNAP
 for attempt in 1 2 3; do
     if pacman -Syu --noconfirm --needed --noprogressbar \
         kwin kpipewire qt6-tools kiconthemes breeze-icons ttf-dejavu wl-clipboard \
-        python python-pillow imagemagick desktop-file-utils dbus; then
+        python python-pillow imagemagick desktop-file-utils dbus libcap procps-ng qqc2-desktop-style; then
         break
     fi
     if [[ "$attempt" == 3 ]]; then exit 1; fi
 done
 if [[ ! -s /etc/machine-id ]]; then dbus-uuidgen > /etc/machine-id; fi
 pacman -Q kwin qt6-base kpipewire
+# Arch sets cap_sys_nice=ep on KWin. Docker excludes that capability,
+# so run the virtual compositor without real-time scheduling in this image.
+if [[ -n "$(getcap /usr/bin/kwin_wayland)" ]]; then setcap -r /usr/bin/kwin_wayland; fi
 [[ "$(kwin_wayland --version)" == "kwin $KWIN" ]]
 useradd --create-home builder
 mkdir /work
