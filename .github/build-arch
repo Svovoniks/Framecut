@@ -40,6 +40,7 @@ if [[ -c /dev/kvm ]]; then
             chown builder /dev/udmabuf
             # Keep per-user file modes and Unix sockets on a native guest
             # filesystem. The shared 9p mount translates file ownership.
+            mount -t tmpfs -o size=512M,mode=1777 tmpfs /tmp
             mount -t tmpfs -o size=1G tmpfs /mnt
             cd /mnt
             cp -r /work/tests /work/build .
