@@ -37,9 +37,14 @@ if [[ -c /dev/kvm ]]; then
     virtme-run --kimg /usr/lib/modules/*/vmlinuz --mods=auto --force-9p \
         --memory 4096M --cpus 3 --rw --script-sh '
             set -eu
-            cd /work
             chown builder /dev/udmabuf
-            runuser -u builder -- tests/release build/dist/Framecut-*.tar.gz
+            # Keep per-user file modes and Unix sockets on a native guest
+            # filesystem. The shared 9p mount translates file ownership.
+            mount -t tmpfs -o size=1G tmpfs /mnt
+            cd /mnt
+            cp -r /work/tests /work/build .
+            chown -R builder .
+            runuser -u builder -- env HOME=/mnt tests/release build/dist/Framecut-*.tar.gz
             touch /work/tests-passed
         '
     test -f /work/tests-passed
