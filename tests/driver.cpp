@@ -4,11 +4,27 @@
 #include <core/renderviewport.h>
 #include <input.h>
 #include <pointer_input.h>
+#include <window.h>
 #include <QDBusConnection>
 #include <QTimer>
+#include <QUrl>
 #include <scene/scene.h>
 #include <epoxy/gl.h>
 using namespace KWin;
+
+class FileManager : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.FileManager1")
+  public:
+    QString revealed;
+  public Q_SLOTS:
+    Q_SCRIPTABLE void ShowItems(const QStringList &urls, const QString &)
+    {
+        if (urls.size() == 1)
+            revealed = QUrl(urls.first()).toLocalFile();
+    }
+};
 
 class Device : public InputDevice
 {
@@ -31,6 +47,7 @@ class Driver : public ScreenEffect
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.framecut.Driver")
     Device device;
+    FileManager manager;
     QTimer filmTimer;
     int frame = 0;
     QString dump;
@@ -54,6 +71,9 @@ class Driver : public ScreenEffect
         connect(effects, &EffectsHandler::activeFullScreenEffectChanged, this,
                 [this] { qWarning() << "Full-screen effect changed" << state(); });
         QDBusConnection::sessionBus().registerObject("/Driver", this, QDBusConnection::ExportScriptableSlots);
+        QDBusConnection::sessionBus().registerObject("/org/freedesktop/FileManager1", &manager,
+                                                     QDBusConnection::ExportScriptableSlots);
+        QDBusConnection::sessionBus().registerService("org.freedesktop.FileManager1");
     }
     ~Driver() override
     {
@@ -62,12 +82,12 @@ class Driver : public ScreenEffect
     }
     bool isActive() const override { return !dump.isEmpty(); }
     int requestedEffectChainPosition() const override { return -5; }
-    void prePaintScreen(ScreenPrePaintData &data) override
+    void beforePaint(ScreenPrePaintData &data) override
     {
         displayPass = data.view && data.view->backendOutput();
-        effects->prePaintScreen(data);
     }
-    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, LogicalOutput *out) override
+    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, const Region &,
+                    LogicalOutput *out) override
     {
         if (!displayPass || dump.isEmpty() || !out || (!which.isEmpty() && which != out->name()))
             return;
@@ -130,10 +150,27 @@ class Driver : public ScreenEffect
             filmTimer.stop();
     }
     Q_SCRIPTABLE void output(QString name) { which = name; }
+    Q_SCRIPTABLE QString revealed() { return manager.revealed; }
+    Q_SCRIPTABLE void partial(QString name, int x, int y)
+    {
+        dump = name;
+        effects->addRepaint(Rect(x, y, 32, 32));
+    }
     Q_SCRIPTABLE void snap(QString name)
     {
         dump = name;
         effects->addRepaintFull();
+    }
+    Q_SCRIPTABLE bool placeWindow(int x, int y, int width, int height)
+    {
+        const auto windows = effects->stackingOrder();
+        for (auto *w : windows) {
+            if (w->isNormalWindow() && !w->isDeleted()) {
+                w->window()->moveResize(RectF(x, y, width, height));
+                return true;
+            }
+        }
+        return false;
     }
     Q_SCRIPTABLE QString state()
     {

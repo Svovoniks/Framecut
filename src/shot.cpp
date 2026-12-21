@@ -8,7 +8,7 @@
 #include <poll.h>
 #include <unistd.h>
 
-QImage screenshot(QRect region, const QString &window, const QString &outputName, QString &error)
+QImage screenshot(QRect region, const QString &window, const QString &outputName, bool cursor, QString &error)
 {
     int fd[2];
     if (pipe2(fd, O_CLOEXEC) != 0) {
@@ -37,7 +37,7 @@ QImage screenshot(QRect region, const QString &window, const QString &outputName
         else
             msg << window;
         msg << QVariantMap{{"native-resolution", true},
-                           {"include-cursor", false},
+                           {"include-cursor", cursor},
                            {"include-decoration", true},
                            {"include-shadow", false}}
             << QVariant::fromValue(output);

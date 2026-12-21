@@ -4,6 +4,10 @@ drv move 370 400
 alias_key 5
 hidden
 snap afterLogin
+key 30
+snap rememberedAudio
+key 1
+click 485 733
 key 1
 kscreen-doctor output.Virtual-0.scale.1.25
 sleep .55

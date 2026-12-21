@@ -1,18 +1,38 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "record.h"
+#include "clicks.h"
 #include "cast.h"
 #include <PipeWireSourceStream>
+#include <kpipewire_version.h>
 #include <QCoreApplication>
 #include <QProcess>
 #include <QSocketNotifier>
 #include <QTimer>
 #include <unistd.h>
 #include <csignal>
+#include <cerrno>
 
 namespace
 {
+// KPipeWire 6.6 connects by node id. Later versions use the object serial.
+#if KPIPEWIRE_VERSION < QT_VERSION_CHECK(6, 7, 0)
+constexpr uint32_t castVersion = 5;
+#else
+constexpr uint32_t castVersion = 6;
+#endif
+
+// Fedora's ffmpeg-free has the native MPEG-4 encoder but no libx264.
+// Check once in the recorder process, before we start receiving video.
+bool supportsX264()
+{
+    QProcess probe;
+    probe.start("/usr/bin/ffmpeg", {"-hide_banner", "-encoders"});
+    return probe.waitForFinished(2000) && probe.readAllStandardOutput().contains(" libx264 ");
+}
+
 class Recorder : public QObject
 {
+    const bool useX264 = supportsX264();
     wl_display *display = nullptr;
     zkde_screencast_unstable_v1 *manager = nullptr;
     zkde_screencast_stream_unstable_v1 *cast = nullptr;
@@ -21,6 +41,8 @@ class Recorder : public QObject
     QList<wl_output *> outputs;
     wl_output *selected = nullptr;
     QString displayName;
+    bool windowStream = false;
+    QRect content;
     QImage frame;
     QTimer tick;
     QTimer watchdog;
@@ -28,6 +50,10 @@ class Recorder : public QObject
     bool streaming = false;
     QString path, audio;
     QSocketNotifier commands{STDIN_FILENO, QSocketNotifier::Read};
+    QSize logicalSize;
+    ClickPosition pendingClick;
+    size_t received = 0;
+    QList<ClickRing> clicks;
 
     static void global(void *ctx, wl_registry *reg, uint32_t name, const char *iface, uint32_t version)
     {
@@ -48,20 +74,29 @@ class Recorder : public QObject
             self->outputs.append(output);
             wl_output_add_listener(output, &listener, self);
         }
-        if (version >= 6 && !strcmp(iface, zkde_screencast_unstable_v1_interface.name)) {
+        if (version >= castVersion && !strcmp(iface, zkde_screencast_unstable_v1_interface.name)) {
             static_cast<Recorder *>(ctx)->manager = static_cast<zkde_screencast_unstable_v1 *>(
-                wl_registry_bind(reg, name, &zkde_screencast_unstable_v1_interface, 6));
+                wl_registry_bind(reg, name, &zkde_screencast_unstable_v1_interface, castVersion));
         }
+    }
+    void startSource(auto id)
+    {
+        source.setMaxFramerate({30, 1});
+        source.setAllowDmaBuf(false);
+        if (!source.createStream(id, 0))
+            fail("PipeWire connection failed");
+        else
+            source.setActive(true);
+    }
+    static void created(void *ctx, zkde_screencast_stream_unstable_v1 *, uint32_t node)
+    {
+        if constexpr (castVersion == 5)
+            static_cast<Recorder *>(ctx)->startSource(node);
     }
     static void serial(void *ctx, zkde_screencast_stream_unstable_v1 *, uint32_t hi, uint32_t lo)
     {
-        auto self = static_cast<Recorder *>(ctx);
-        self->source.setMaxFramerate({30, 1});
-        self->source.setAllowDmaBuf(false);
-        if (!self->source.createStream((quint64(hi) << 32) | lo, 0))
-            self->fail("PipeWire connection failed");
-        else
-            self->source.setActive(true);
+        if constexpr (castVersion >= 6)
+            static_cast<Recorder *>(ctx)->startSource((quint64(hi) << 32) | lo);
     }
     static void closed(void *ctx, zkde_screencast_stream_unstable_v1 *)
     {
@@ -91,12 +126,66 @@ class Recorder : public QObject
         encoder.closeWriteChannel();
         watchdog.start(10000);
     }
+    void readCommand()
+    {
+        // EOF still stops the recording, including when the effect is unloaded.
+        auto data = reinterpret_cast<char *>(&pendingClick);
+        const auto count = ::read(STDIN_FILENO, data + received, sizeof(pendingClick) - received);
+        if (count <= 0) {
+            if (count == 0 || (errno != EINTR && errno != EAGAIN))
+                stop();
+            return;
+        }
+        received += count;
+        if (received != sizeof(pendingClick))
+            return;
+        received = 0;
+        const QPoint pt(pendingClick.x, pendingClick.y);
+        const QSize size(pendingClick.width, pendingClick.height);
+        if (streaming && size.isValid() && QRect(QPoint(), size).contains(pt)) {
+            if (logicalSize != size) {
+                clicks.clear();
+                logicalSize = size;
+            }
+            if (clicks.size() == ClickRing::maxActive)
+                clicks.removeFirst();
+            clicks.emplaceBack(pt);
+        }
+    }
+    void writeFrame()
+    {
+        if (encoder.write(reinterpret_cast<const char *>(frame.constBits()), frame.sizeInBytes()) < 0)
+            fail("Video encoder write failed");
+    }
     void encode()
     {
         if (frame.isNull() || stopping || encoder.bytesToWrite() > frame.sizeInBytes())
             return;
-        if (encoder.write(reinterpret_cast<const char *>(frame.constBits()), frame.sizeInBytes()) < 0)
-            fail("Video encoder write failed");
+        clicks.removeIf([](const ClickRing &ring) { return ring.expired(); });
+        if (clicks.isEmpty())
+            return writeFrame();
+
+        // PipeWire can send no new frames on a static desktop. Restore just
+        // the touched pixels after queuing the frame, including overlapping rings.
+        QTransform scale;
+        scale.translate(content.x(), content.y());
+        scale.scale(qreal(content.width()) / logicalSize.width(),
+                    qreal(content.height()) / logicalSize.height());
+        QList<std::pair<QPoint, QImage>> patches;
+        for (const auto &click : std::as_const(clicks)) {
+            const QRect box = scale.mapRect(click.bounds()).intersected(frame.rect());
+            patches.emplaceBack(box.topLeft(), frame.copy(box));
+        }
+        QPainter p(&frame);
+        p.setClipRect(content);
+        p.setTransform(scale);
+        for (const auto &click : std::as_const(clicks))
+            click.paint(p);
+        writeFrame();
+        p.resetTransform();
+        p.setCompositionMode(QPainter::CompositionMode_Source);
+        for (const auto &[position, pixels] : std::as_const(patches))
+            p.drawImage(position, pixels);
     }
     void receive(const PipeWireFrame &f)
     {
@@ -106,12 +195,27 @@ class Recorder : public QObject
         if (im.isNull())
             return;
         if (streaming && im.size() != frame.size()) {
-            stop();
-            return;
+            if (!windowStream) {
+                stop();
+                return;
+            }
+            // FFmpeg's raw input dimensions are fixed at the first frame.
+            // Fit a resized window into that canvas without exposing the desktop.
+            QRect fit({}, im.size().scaled(frame.size(), Qt::KeepAspectRatio));
+            fit.moveCenter(frame.rect().center());
+            if (fit != content)
+                clicks.clear();
+            content = fit;
+            frame.fill(Qt::black);
+            QPainter painter(&frame);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawImage(content, im);
+        } else {
+            frame = im.format() == QImage::Format_ARGB32 || im.format() == QImage::Format_RGB32
+                        ? im.copy()
+                        : im.convertToFormat(QImage::Format_RGB32);
+            content = frame.rect();
         }
-        frame = im.format() == QImage::Format_ARGB32 || im.format() == QImage::Format_RGB32
-                    ? im.copy()
-                    : im.convertToFormat(QImage::Format_RGB32);
         if (streaming)
             return;
         streaming = true;
@@ -136,9 +240,12 @@ class Recorder : public QObject
             args << "-thread_queue_size" << "256" << "-f" << "pulse" << "-i"
                  << (audio == "system" ? "@DEFAULT_MONITOR@" : "@DEFAULT_SOURCE@") << "-c:a" << "aac" << "-b:a"
                  << "160k" << "-shortest";
-        args << "-vf" << "pad=ceil(iw/2)*2:ceil(ih/2)*2" << "-c:v" << "libx264" << "-preset" << "veryfast"
-             << "-crf" << "19"
-             << "-pix_fmt" << "yuv420p" << "-fps_mode" << "vfr" << "-movflags" << "+faststart" << path;
+        args << "-vf" << "pad=ceil(iw/2)*2:ceil(ih/2)*2" << "-c:v";
+        if (useX264)
+            args << "libx264" << "-preset" << "veryfast" << "-crf" << "19";
+        else
+            args << "mpeg4" << "-q:v" << "3";
+        args << "-pix_fmt" << "yuv420p" << "-fps_mode" << "vfr" << "-movflags" << "+faststart" << path;
         encoder.setProcessChannelMode(QProcess::ForwardedErrorChannel);
         encoder.start("/usr/bin/ffmpeg", args);
         watchdog.stop();
@@ -151,7 +258,7 @@ class Recorder : public QObject
   public:
     Recorder(const QString &output, const QString &mode) : path(output), audio(mode)
     {
-        connect(&commands, &QSocketNotifier::activated, this, [this] { stop(); });
+        connect(&commands, &QSocketNotifier::activated, this, &Recorder::readCommand);
         connect(&encoder, &QProcess::finished, this, [this](int status, QProcess::ExitStatus how) {
             if (status || how != QProcess::NormalExit || !stopping)
                 fail("FFmpeg failed");
@@ -181,8 +288,9 @@ class Recorder : public QObject
             wl_display_disconnect(display);
         }
     }
-    int run(QRect r, const QString &outputName)
+    int run(QRect r, const QString &outputName, const QUuid &windowId, bool cursor, QImage &preview)
     {
+        windowStream = !windowId.isNull();
         displayName = outputName;
         display = wl_display_connect(nullptr);
         if (!display) {
@@ -204,14 +312,17 @@ class Recorder : public QObject
             qWarning() << "KDE screencast protocol unavailable. Check desktop registration.";
             return 1;
         }
-        static const zkde_screencast_stream_unstable_v1_listener callbacks{
-            closed, [](void *, auto *, uint32_t) {}, failed, serial};
-        if (selected)
-            cast = zkde_screencast_unstable_v1_stream_output(manager, selected,
-                                                             ZKDE_SCREENCAST_UNSTABLE_V1_POINTER_EMBEDDED);
+        static const zkde_screencast_stream_unstable_v1_listener callbacks{closed, created, failed, serial};
+        const auto pointer =
+            cursor ? ZKDE_SCREENCAST_UNSTABLE_V1_POINTER_EMBEDDED : ZKDE_SCREENCAST_UNSTABLE_V1_POINTER_HIDDEN;
+        if (windowStream)
+            cast =
+                zkde_screencast_unstable_v1_stream_window(manager, windowId.toByteArray().constData(), pointer);
+        else if (selected)
+            cast = zkde_screencast_unstable_v1_stream_output(manager, selected, pointer);
         else
             cast = zkde_screencast_unstable_v1_stream_region(manager, r.x(), r.y(), r.width(), r.height(), 0,
-                                                             ZKDE_SCREENCAST_UNSTABLE_V1_POINTER_EMBEDDED);
+                                                             pointer);
         zkde_screencast_stream_unstable_v1_add_listener(cast, &callbacks, this);
         QSocketNotifier events(wl_display_get_fd(display), QSocketNotifier::Read);
         connect(&events, &QSocketNotifier::activated, this, [this] {
@@ -220,13 +331,17 @@ class Recorder : public QObject
         });
         wl_display_flush(display);
         watchdog.start(10000);
-        return QCoreApplication::exec();
+        const int result = QCoreApplication::exec();
+        if (!result)
+            preview = frame;
+        return result;
     }
 };
 } // namespace
-int record(const QRect &rect, const QString &audio, const QString &path, const QString &outputName)
+int record(const QRect &rect, const QString &audio, const QString &path, const QString &outputName,
+           const QUuid &windowId, bool cursor, QImage &preview)
 {
     signal(SIGPIPE, SIG_IGN);
     Recorder recorder(path, audio);
-    return recorder.run(rect, outputName);
+    return recorder.run(rect, outputName, windowId, cursor, preview);
 }

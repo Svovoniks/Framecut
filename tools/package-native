@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Package the matching distribution's build, keeping setup and its runtime
+# checks identical to the archive. Never run per-user setup in a package hook.
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")/.."
+source /etc/os-release
+case "${1:-}:$ID" in
+    deb:ubuntu|rpm:fedora) ;;
+    *) echo "Use tools/package-native deb on Ubuntu or rpm on Fedora." >&2; exit 1 ;;
+esac
+tools/package
+version=$(python3 -c 'import json; print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
+read -r arch kwin < build/kwin/effects/plugins/target
+dist="$PWD/build/dist"
+scratch=$(mktemp -d "$PWD/build/native-package-XXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+payload="$scratch/payload"
+mkdir -p "$payload/usr/lib/framecut" "$payload/usr/bin"
+tar -xzf "$dist/Framecut-$version-kwin-$kwin-$arch.tar.gz" --strip-components=1 -C "$payload/usr/lib/framecut"
+cat > "$payload/usr/bin/framecut" <<'WRAPPER'
+#!/bin/sh
+exec /usr/lib/framecut/setup "$@"
+WRAPPER
+chmod 755 "$payload/usr/bin/framecut"
+chmod -R go-w "$payload"
+
+if [[ "$1" == deb ]]; then
+    # Keep Ubuntu's epoch and permit packaging revisions of the same upstream release.
+    installed=$(dpkg-query -W -f='${Version}' kwin-wayland)
+    epoch=${installed%%"$kwin"*}
+    [[ "$epoch" =~ ^([0-9]+:)?$ ]]
+    next="${kwin%.*}.$((${kwin##*.}+1))"
+    cp -r packaging/debian "$scratch/"
+    cd "$scratch"
+    pkgversion="$version-1+ubuntu$VERSION_ID+kwin$kwin"
+    cat >debian/changelog <<CHANGELOG
+framecut ($pkgversion) $VERSION_CODENAME; urgency=medium
+
+  * Build Framecut $version for KWin $kwin.
+
+ -- Svovoniks <55157921+Svovoniks@users.noreply.github.com>  $(date -Ru -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}")
+CHANGELOG
+    mkdir -p "$payload/DEBIAN"
+    dpkg-shlibdeps "$payload/usr/lib/framecut/build/"{framecut,kwin/effects/plugins/framecut.so}
+    dpkg-gencontrol -pframecut -P"$payload" \
+        "-Vkwin:Depends=kwin-wayland (>= $epoch$kwin), kwin-wayland (<< $epoch$next~)"
+    dpkg-deb --root-owner-group --build "$payload" "$dist/framecut-${version}-ubuntu${VERSION_ID}-kwin-${kwin}-amd64.deb"
+else
+    kwin_package=$(rpm -qf /usr/bin/kwin_wayland --qf '%{NAME} = %{EPOCHNUM}:%{VERSION}')
+    rpmbuild -bb --define "_topdir $scratch/rpmbuild" --define "payload $payload" \
+        --define "framecut_version $version" --define "kwin_version $kwin" \
+        --define "kwin_package $kwin_package" packaging/framecut.spec
+    cp "$scratch"/rpmbuild/RPMS/x86_64/framecut-*.rpm "$dist/framecut-${version}-fedora${VERSION_ID}-kwin-${kwin}-x86_64.rpm"
+fi

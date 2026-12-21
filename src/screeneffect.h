@@ -8,7 +8,23 @@
 // KWin 6.8 reports a failed paint (e.g. GPU reset). Do not touch GL in that case.
 class ScreenEffect : public KWin::Effect
 {
-    virtual void afterPaint(const KWin::RenderTarget &, const KWin::RenderViewport &, KWin::LogicalOutput *) = 0;
+    virtual void beforePaint(KWin::ScreenPrePaintData &data) = 0;
+    virtual void afterPaint(const KWin::RenderTarget &, const KWin::RenderViewport &, const KWin::Region &,
+                            KWin::LogicalOutput *) = 0;
+
+#ifdef FRAMECUT_KWIN_6_6
+    void prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::milliseconds presentTime) final
+    {
+        beforePaint(data);
+        KWin::effects->prePaintScreen(data, presentTime);
+    }
+#else
+    void prePaintScreen(KWin::ScreenPrePaintData &data) final
+    {
+        beforePaint(data);
+        KWin::effects->prePaintScreen(data);
+    }
+#endif
 
 #if PROJECT_VERSION_MAJOR > 6 || (PROJECT_VERSION_MAJOR == 6 && PROJECT_VERSION_MINOR >= 8)
     bool paintScreen(const KWin::RenderTarget &rt, const KWin::RenderViewport &vp, int mask,
@@ -16,7 +32,7 @@ class ScreenEffect : public KWin::Effect
     {
         if (!KWin::effects->paintScreen(rt, vp, mask, region, out))
             return false;
-        afterPaint(rt, vp, out);
+        afterPaint(rt, vp, region, out);
         return true;
     }
 #else
@@ -24,7 +40,7 @@ class ScreenEffect : public KWin::Effect
                      const KWin::Region &region, KWin::LogicalOutput *out) final
     {
         KWin::effects->paintScreen(rt, vp, mask, region, out);
-        afterPaint(rt, vp, out);
+        afterPaint(rt, vp, region, out);
     }
 #endif
 };

@@ -1,6 +1,10 @@
 CXX ?= g++
+MOC ?= $(shell pkg-config --variable=libexecdir Qt6Core)/moc
 QT = Qt6Quick Qt6DBus Qt6Widgets KF6CoreAddons libdrm epoxy
 CPPFLAGS = -I/usr/include/kwin $(addprefix -I/usr/include/KF6/,KConfig KConfigCore KConfigGui KWindowSystem KGlobalAccel) $(shell pkg-config --cflags $(QT)) -Isrc -Ibuild
+ifneq ($(shell grep '^\#define KWIN_PLUGIN_VERSION_STRING "6\.6\.' /usr/include/kwin/config-kwin.h),)
+CPPFLAGS += -DFRAMECUT_KWIN_6_6
+endif
 CXXFLAGS = -std=c++23 -fPIC -O1 -g1 -Wall -Wextra
 LIBS = $(shell pkg-config --libs $(QT)) -lkwin -lKF6ConfigCore -lKF6GlobalAccel
 PLUGINS = build/kwin/effects/plugins
@@ -8,12 +12,12 @@ all: $(PLUGINS)/framecut.so build/framecut
 build $(PLUGINS):
 	mkdir -p $@
 build/%.moc: src/%.cpp src/%.json | build
-	/usr/lib/qt6/moc $(CPPFLAGS) $< -o $@
+	$(MOC) $(CPPFLAGS) $< -o $@
 build/driver.moc: tests/driver.cpp tests/driver.json | build
-	/usr/lib/qt6/moc $(CPPFLAGS) $< -o $@
+	$(MOC) $(CPPFLAGS) $< -o $@
 VERSION = $(shell python3 -c 'import json;print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
 build/fixture/framecut.so: VERSION = fixture
-$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h src/screeneffect.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
+$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h src/clicks.h src/screeneffect.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFRAMECUT_VERSION='"$(VERSION)"' -fvisibility=hidden -fvisibility-inlines-hidden -shared -Wl,-z,defs $(filter %.cpp,$^) -o $@ $(LIBS)
 	awk -v arch="$$(uname -m)" '/^#define KWIN_PLUGIN_VERSION_STRING / {gsub(/"/,"",$$3); print arch, $$3}' /usr/include/kwin/config-kwin.h > $(@D)/target
@@ -30,7 +34,7 @@ build/cast.o: $(PROTOCOL) | build
 	wayland-scanner private-code $< build/cast.c
 	$(CC) -c -fPIC build/cast.c -o $@
 APP = Qt6Widgets Qt6DBus libpipewire-0.3 wayland-client
-build/framecut: src/companion.cpp src/files.cpp src/files.h src/editor.cpp src/shot.cpp src/shot.h src/record.cpp src/record.h build/cast.o build/cast.h | build
+build/framecut: src/companion.cpp src/files.cpp src/files.h src/editor.cpp src/shot.cpp src/shot.h src/record.cpp src/record.h src/clicks.h build/cast.o build/cast.h | build
 	$(CXX) $(CXXFLAGS) -Ibuild -I/usr/include/KPipeWire $(filter %.cpp %.o,$^) -o $@ $(shell pkg-config --cflags --libs $(APP)) -lKPipeWire
 
 .PHONY: all test-build test demo clean
@@ -42,9 +46,12 @@ test: test-build build/layout-test $(if $(wildcard build/previous/framecut.so),,
 	tests/nested cursor125 --width 1500 --height 1000
 	tests/nested cursor165 --width 1980 --height 1320
 	tests/nested interaction
+	tests/nested options
 	tests/nested remember
 	tests/nested suite
 	tests/nested record
+	tests/nested record-clicks
+	tests/nested record-window
 	tests/nested outputs --scale 1.65 --output-count 2
 	tests/nested native --width 3072 --height 1920
 	tests/nested window
@@ -60,5 +67,5 @@ demo: test-build
 clean:
 	rm -rf build
 
-build/layout-test: tests/layout.cpp src/layout.cpp src/overlay.h | build
+build/layout-test: tests/layout.cpp src/layout.cpp src/overlay.h src/clicks.h | build
 	$(CXX) $(CXXFLAGS) -Isrc $(filter %.cpp,$^) -o $@ $(shell pkg-config --cflags --libs Qt6Gui)

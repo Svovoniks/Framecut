@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Build inside the target distro. Its KWin development headers and private ABI
+# must match the runtime, even when two distributions ship the same version.
+set -euo pipefail
+[[ -f /.dockerenv && "$EUID" == 0 ]]
+source /etc/os-release
+case "$FORMAT:$ID:$VERSION_ID" in
+    deb:ubuntu:26.04)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get -o Acquire::Retries=3 update
+        apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            g++ make pkg-config python3 dpkg-dev libcap2-bin kwin-dev kwin-wayland libkpipewire-dev \
+            libpipewire-0.3-dev libkf6globalaccel-dev libwayland-dev libwayland-bin \
+            libdrm-dev libqt6opengl6-dev libkf6service-bin libkf6config-bin qdbus-qt6
+        ;;
+    rpm:fedora:45)
+        dnf -y --setopt=install_weak_deps=False install \
+            gcc-c++ make pkgconf-pkg-config binutils tar gzip rpm-build python3 shadow-utils util-linux diffutils findutils libcap \
+            add-determinism linkdupes kwin-devel kwin kpipewire-devel qt6-qtbase-devel qt6-qtdeclarative-devel \
+            kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kglobalaccel-devel kf6-kwindowsystem-devel \
+            libdrm-devel libepoxy-devel pipewire-devel wayland-devel qt6-qttools kf6-kservice
+        ;;
+    *) echo "Unsupported build environment: $FORMAT $ID $VERSION_ID" >&2; exit 1 ;;
+esac
+# A KWin executable with a real-time capability cannot run in an ordinary
+# Docker container. Drop it in this disposable build environment only.
+if command -v getcap >/dev/null && [[ -n "$(getcap /usr/bin/kwin_wayland)" ]]; then
+    setcap -r /usr/bin/kwin_wayland
+fi
+useradd --create-home builder
+mkdir /work
+cp -r /src/. /work/
+chown -R builder:builder /work
+cd /work
+runuser -u builder -- bash -euo pipefail -c '
+    make -j3 all build/layout-test
+    build/layout-test
+    tools/package-native "$FORMAT"
+'
+
+# Let the package manager resolve dependencies, then run the installed command
+# with the same unprivileged user who will use it on a desktop.
+packages=(build/dist/*."$FORMAT")
+[[ ${#packages[@]} == 1 && -s "${packages[0]}" ]]
+if [[ "$FORMAT" == deb ]]; then
+    dpkg-deb --info "${packages[0]}"
+    apt-get -o Acquire::Retries=3 install -y --no-install-recommends "./${packages[0]}"
+else
+    rpm -qpi "${packages[0]}"
+    dnf -y --setopt=install_weak_deps=False install "./${packages[0]}"
+fi
+runuser -u builder -- framecut check
+cmp build/kwin/effects/plugins/target /usr/lib/framecut/build/kwin/effects/plugins/target
+test ! -e /home/builder/.local/lib/framecut
+cp "${packages[0]}" /out/

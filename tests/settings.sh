@@ -53,7 +53,7 @@ hidden
 shortcut 6
 hidden
 snap customOverview
-click 564 731
+click 536 731
 key 28
 sleep 1.65
 shortcut 5

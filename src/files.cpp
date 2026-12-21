@@ -9,11 +9,20 @@
 
 QString destination(bool video, bool edited)
 {
-    const auto folder = QStandardPaths::writableLocation(video ? QStandardPaths::MoviesLocation
-                                                               : QStandardPaths::PicturesLocation);
+    const auto target = qgetenv("FRAMECUT_SAVE_TO");
+    auto location = video ? QStandardPaths::MoviesLocation : QStandardPaths::PicturesLocation;
+    if (target == "desktop")
+        location = QStandardPaths::DesktopLocation;
+    else if (target == "documents")
+        location = QStandardPaths::DocumentsLocation;
+    else if (target == "downloads")
+        location = QStandardPaths::DownloadLocation;
+    const auto folder = QStandardPaths::writableLocation(location);
     if (folder.isEmpty())
         return {};
-    QDir dir(folder + (video ? "/Recordings" : "/Screenshots"));
+    QDir dir(folder);
+    if (location == QStandardPaths::MoviesLocation || location == QStandardPaths::PicturesLocation)
+        dir.setPath(dir.filePath(video ? "Recordings" : "Screenshots"));
     if (!dir.mkpath("."))
         return {};
     return dir.filePath(QString("%1_%2_%3.%4")

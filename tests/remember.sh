@@ -37,12 +37,22 @@ sleep .7
 drv move 702 403
 shortcut 5
 snap afterDisplay
+click 485 733
+snap areaAfterDisplay
 key 57
 click 560 460
 sleep .7
 shortcut 5
 snap afterWindow
+click 485 733
+snap areaAfterWindow
 drag 740 300 1110 640
+click 619 735 # Record region persists even when the palette is cancelled.
+key 24 # O
+key 103 # up wraps to Remember audio source
+key 57
+key 1
+key 30; key 108; key 28 # microphone
 key 1
 visible
 state KWin::OverviewEffect 1

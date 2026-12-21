@@ -21,7 +21,7 @@ state KWin::OverviewEffect 1
 drv move 1060 250
 shortcut 5
 snap start
-for sample in "close 341" "screen 401" "window 451" "area 503" "record 564" "video 612" "details 691" "capture 813"; do
+for sample in "close 341" "screen 401" "window 442" "area 483" "record 536" "recordWindow 578" "video 619" "details 691" "capture 813"; do
    read -r name x <<< "$sample"
    drv move "$x" 728
    hidden
@@ -35,7 +35,7 @@ click 706 731
 drv move 684 657
 hidden
 snap popup
-click 684 627
+click 684 547
 snap mic
 drv move 826 730
 snap run

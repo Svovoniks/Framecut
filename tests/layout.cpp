@@ -35,9 +35,11 @@ int main()
                 const auto bar = ui.control(Background);
                 REQUIRE(ui.host.contains(bar));
                 const auto run = ui.control(Run);
-                for (int mode = ScreenShot; mode <= RecordRegion; ++mode) {
+                REQUIRE(ui.control(RecordDisplay).right() < ui.control(RecordWindow).left());
+                REQUIRE(ui.control(RecordWindow).right() < ui.control(RecordRegion).left());
+                for (int mode = ScreenShot; mode < ModeCount; ++mode) {
                     ui.mode = Mode(mode);
-                    ui.menu = ui.video();
+                    ui.openMenu(None);
                     ++states;
                     REQUIRE(bar == ui.control(Background));
                     REQUIRE(run == ui.control(Run));
@@ -47,25 +49,35 @@ int main()
                         REQUIRE(b.center().y() == bar.center().y());
                         REQUIRE(b.width() >= 26 && b.height() >= 34);
                         for (auto pt : {b.center(), b.topLeft(), b.bottomRight(), b.topRight(), b.bottomLeft()})
-                            REQUIRE(ui.hit(pt) == ((id == Sound && !ui.video()) ? int(Background) : id));
+                            REQUIRE(ui.hit(pt) == id);
                         for (int j = id + 1; j <= Run; ++j)
                             REQUIRE(!b.intersects(ui.control(j)));
                     }
-                    if (ui.menu) {
-                        const auto popup = ui.control(AudioMenu);
-                        REQUIRE(ui.host.contains(popup));
-                        REQUIRE(!popup.intersects(bar));
-                        for (int id = AudioOff; id <= SystemAudio; ++id) {
-                            REQUIRE(ui.hit(ui.control(id).center()) == id);
-                            REQUIRE(popup.contains(ui.control(id)));
+                    for (auto menu : {OptionsMenu, AudioMenu}) {
+                        if (menu == AudioMenu && !ui.video())
+                            continue;
+                        ui.openMenu(menu);
+                        REQUIRE(ui.host.contains(ui.popup));
+                        REQUIRE(!ui.popup.intersects(bar));
+                        REQUIRE(ui.items.size() == (menu == AudioMenu ? 3 : ui.video() ? 15 : 11));
+                        REQUIRE((ui.itemAt(ShowClicks) >= 0) == (menu == OptionsMenu && ui.video()));
+                        REQUIRE(!ui.checked(ShowClicks));
+                        for (int i = 0; i < ui.items.size(); ++i) {
+                            ui.focusItem(i);
+                            const auto &item = ui.items.at(i);
+                            REQUIRE(ui.hit(ui.row(item).center()) == item.id);
+                            REQUIRE(ui.popup.contains(ui.row(item)));
+                            REQUIRE(ui.scroll >= 0 && ui.scroll <= ui.maxScroll);
                         }
+                        ui.focusItem(0);
+                        REQUIRE(ui.scroll == 0);
                     }
                     ui.dragging = true;
                     REQUIRE(ui.hit(run.center()) == None);
                     ui.dragging = false;
                 }
             }
-            ui.menu = false;
+            ui.openMenu(None);
             ui.mode = RegionShot;
             ui.top = false;
             ui.pointer = ui.control(Run).center();
@@ -74,7 +86,17 @@ int main()
             REQUIRE(ui.edges(ui.selection.bottomRight()) == (Qt::RightEdge | Qt::BottomEdge));
             REQUIRE(ui.edges(ui.selection.topLeft()) == (Qt::LeftEdge | Qt::TopEdge));
             REQUIRE(!ui.edges(ui.selection.center()));
+            ui.moveBadge(origin - QPoint(300, 300), ui.host);
+            REQUIRE(ui.badge().topLeft() == ui.host.topLeft());
+            ui.moveBadge(ui.host.bottomRight(), ui.host);
+            REQUIRE(ui.badge().bottomRight() == ui.host.bottomRight());
+            ui.videoNotice = true;
+            for (auto image : {QImage(), QImage(440, 256, QImage::Format_RGB32)}) {
+                ui.preview = image;
+                REQUIRE(ui.host.contains(ui.card()));
+                REQUIRE(ui.card().contains(ui.cardAction()));
+            }
         }
     }
-    printf("PASS layout  ·  %d placements across 10 sizes, 4 origins, 2 sides, 5 modes\n", states);
+    printf("PASS layout  ·  %d placements across 10 sizes, 4 origins, 2 sides, 6 modes\n", states);
 }

@@ -39,6 +39,12 @@ rm "$HOME/disabled-clipboard/wl-copy"
 drv move 1140 746
 hidden
 snap beforeTimeout
+sleep 6.5
+active
+hidden
+snap heldPreview
+drv move 600 400
+visible
 for i in {1..40}; do if ! active; then break; fi; sleep .2; done
 if active; then exit 1; fi
 visible

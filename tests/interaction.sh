@@ -26,7 +26,7 @@ key 57; key 57
 snap back
 drag 819 735 998 580 # release outside capture
 hidden
-click 652 728 # inert toolbar background
+click 639 728 # inert toolbar background
 hidden
 click 817 734
 sleep .7
@@ -37,9 +37,27 @@ snap hover
 right_click 1140 746
 visible
 state desktop 1
+# Keep the previous clipboard, include the pointer and dismiss Options with
+# a click on Capture. Only the subsequent Enter should start a capture.
+drv move 600 400
+shortcut 5
+click 706 734
+snap options
+click 768 685 # Copy to Clipboard
+click 768 659 # Show Mouse Pointer
+click 817 734
+hidden
+drv move 230 225
+key 28
+wait_capture
+timeout 3 wl-paste --type image/png --no-newline > "$HOME/unchanged.png"
+right_click 1140 746
 # Draw through the toolbar. All control hit targets disappear during a drag.
 drv move 600 400
 shortcut 5
+key 24
+snap optionsRestored
+key 1
 drv move 105 480
 drv button true
 drv move 813 728
@@ -79,7 +97,7 @@ for i in {1..5}; do
 done
 state KWin::OverviewEffect 1
 shortcut 5
-key 15; key 15
+key 15; key 15; key 15
 key 30; key 103; key 28
 snap systemKeyboard
 key 1

@@ -6,7 +6,7 @@ if [[ "${FRAMECUT_TEST:-}" != isolated ]]; then
     if [[ "${1:-}" == --installed ]]; then
         shift
         case "${1:-probe}" in
-            probe|suite|native|cursor|cursor125|cursor165|remember|settings) ;;
+            probe|suite|native|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings) ;;
             *) echo "Use a capture scenario for --installed." >&2; exit 1 ;;
         esac
         installed="$HOME/.local/lib/framecut"
@@ -54,7 +54,9 @@ elif [[ "${1:-}" = upgrade ]]; then
     install -m755 build/fixture/framecut.so "$HOME/.local/lib/framecut/plugins/kwin/effects/plugins/framecut.so"
 fi
 if [[ "${1:-}" = cursor* || "${1:-}" = native* || "${1:-}" = demo ]]; then
-    kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme capitaine-cursors
+    theme=capitaine-cursors
+    if [[ ! -e /usr/share/icons/$theme/cursors/left_ptr ]]; then theme=breeze_cursors; fi
+    kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$theme"
 fi
 if [[ "${1:-}" = recovery ]]; then
     mkdir "$HOME/disabled-clipboard"
@@ -125,7 +127,7 @@ click() { drv move "$1" "$2"; drv button true; drv button false; }
 drag() { drv move "$1" "$2"; drv button true; drv move "$3" "$4"; drv button false; }
 right_click() { drv move "$1" "$2"; drv right true; drv right false; }
 snap() {
-    drv snap "$1"
+    if [[ $# == 3 ]]; then drv partial "$@"; else drv snap "$1"; fi
     for i in {1..200}; do [[ -s "$HOME/$1.png" ]] && return 0; sleep .05; done
     echo "Missing $1.png" >&2
     return 1

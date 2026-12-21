@@ -1,16 +1,41 @@
 # Install Framecut
 
-Framecut is a screenshot and recording effect for KDE Plasma Wayland with OpenGL. The prebuilt downloads target x86-64 Arch Linux and compatible systems such as CachyOS. Each archive contains one native KWin plugin, a capture helper and the installer. No compiler is needed.
+Framecut runs inside KWin on KDE Plasma Wayland with OpenGL. The downloads include a native plugin, a capture helper and the installer for x86-64. Save your work before activating the effect because a compositor crash can end your session.
 
-1. Run `kwin_wayland --version` and choose the matching **Framecut** archive from [GitHub Releases](https://github.com/Svovoniks/Framecut/releases/latest). Match all three version numbers. If no version matches, use the [source build instructions](https://github.com/Svovoniks/Framecut#build-and-test).
-2. Extract the entire `.tar.gz` file. Open a terminal in the extracted folder. Run `./setup check` to check the build before installing. The standard Plasma desktop, KPipeWire, Python 3 and Qt 6 tools including qdbus6 are required. Install wl-clipboard for copying screenshots, FFmpeg with libx264 for recording and pipewire-pulse for optional audio.
-3. Save your work. Run `./setup install` as your desktop user, without sudo. Sign out and back in to Plasma Wayland. The effect runs inside KWin, so a crash can end your session.
-4. Press **Alt+Shift+5** to open the controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the whole desktop. Change shortcuts in **System Settings → Keyboard → Shortcuts → Framecut**. There is no launcher entry. The optional keyd commands are specific to the original development machine. Skip them on a normal installation.
+Run `kwin_wayland --version` and choose the file for your distribution from [GitHub Releases](https://github.com/Svovoniks/Framecut/releases/latest). Match **all three KWin version numbers**. If no version matches, use the [source build instructions](https://github.com/Svovoniks/Framecut#build-and-test).
 
-To verify a download before extraction, save `SHA256SUMS` from the same release alongside the archive. Run `sha256sum --check --ignore-missing SHA256SUMS` in that directory and check that your file is listed as `OK`.
+To verify the download, save `SHA256SUMS` from the same release alongside the file. Run `sha256sum --check --ignore-missing SHA256SUMS` in that directory and check that your file is listed as `OK`.
 
-Keep the extracted folder. To update a loaded Framecut installation on the same KWin version, finish captures, close the editor and run `./setup update` from the newer archive. After an incompatible KWin upgrade, use a matching build. If the effect no longer loads, remove the old installation before installing the matching one.
+## Kubuntu 26.04 and Fedora 45 KDE
 
-To uninstall, run `./setup remove` from the extracted folder. This removes Framecut settings and leaves your saved captures intact. For recovery from a failed login see the [rollback instructions](https://github.com/Svovoniks/Framecut#rollback-and-recovery).
+In the download directory, install the package for your system. Use the exact filename if you have several versions.
+
+- On Kubuntu, run `sudo apt install ./framecut-*.deb`.
+- On Fedora, run `sudo dnf install ./framecut-*.rpm`.
+
+The package installs the `framecut` command and a copy of the binaries under `/usr/lib/framecut`. Each desktop user enables the effect separately. **Run these commands without sudo.**
+
+```sh
+framecut check
+framecut install
+```
+
+Sign out and back in. To update an existing, loaded installation on the same KWin version, install the newer package, finish captures, close the editor and run `framecut update`. The package manager leaves per-user copies and settings alone.
+
+To uninstall, run `framecut remove` in each account that enabled it. Then run `sudo apt remove framecut` or `sudo dnf remove framecut`. If a KWin upgrade conflicts with the package, remove Framecut first and install a matching build after upgrading.
+
+## Arch Linux and compatible systems
+
+Extract the entire Framecut `.tar.gz` archive. Open a terminal in the extracted folder. Run `./setup check` and then `./setup install` as your desktop user, without sudo. Sign out and back in. Keep the folder for `./setup remove`. To update a loaded installation on the same KWin version, finish captures, close the editor and run `./setup update` from the newer archive.
+
+The archive needs the Plasma desktop, KPipeWire, Python 3 and Qt 6 tools including qdbus6. Install wl-clipboard for copying screenshots, FFmpeg for recording and pipewire-pulse for optional audio.
+
+## Using Framecut
+
+Press **Alt+Shift+5** to open the controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the whole desktop. Change shortcuts in **System Settings → Keyboard → Shortcuts → Framecut**. There is no launcher entry. The optional keyd commands are specific to the original development machine. Skip them on a normal installation.
+
+Recordings use H.264 when FFmpeg has libx264 and MPEG-4 Part 2 otherwise, including on stock Fedora 45. Both save as MP4.
+
+Removing the effect clears Framecut settings and leaves your saved captures intact. For recovery from a failed login see the [rollback instructions](https://github.com/Svovoniks/Framecut#rollback-and-recovery).
 
 Framecut is distributed under GPL-2.0-or-later. The [release page](https://github.com/Svovoniks/Framecut/releases) provides the matching source code for every version.

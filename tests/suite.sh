@@ -17,7 +17,7 @@ shortcut 5
 click 612 733
 snap video
 click 708 733
-click 684 667
+click 684 573
 snap sound
 click 818 734
 sleep 2

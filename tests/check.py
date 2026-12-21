@@ -13,8 +13,8 @@ images = sorted((root / "Pictures/Screenshots").glob("Screenshot*.png"))
 movies = sorted((root / "Videos/Recordings").glob("*.mp4"))
 log = (root / "kwin.log").read_text()
 changes = re.findall(r'Full-screen effect changed "([^ ]+)', log)
-expected = [] if scenario == "markup" else ["KWin::OverviewEffect"]
-if scenario in ("suite", "record", "window", "outputs"):
+expected = [] if scenario in ("markup", "options", "record-clicks") else ["KWin::OverviewEffect"]
+if scenario in ("suite", "record", "record-window", "window", "outputs"):
     expected.append("desktop")
 assert changes == expected, changes
 if scenario == "recovery":
@@ -34,10 +34,13 @@ def size(path):
 def pixel(name, x, y):
     return run("magick", root / (name + ".png"), "-crop", f"1x1+{x}+{y}", "-depth", "8", "rgb:-")[:3]
 
+def colors_of(image):
+    return image.get_flattened_data() if hasattr(image, "get_flattened_data") else image.getdata()
+
 def check_icon(name, x, y):
     """Verify the two lavender panes in KDE's actual 22 px icon."""
     box = Image.open(root / (name + ".png")).convert("RGB").crop((x-11, y-11, x+11, y+11))
-    colors = list(box.get_flattened_data() if hasattr(box, "get_flattened_data") else box.getdata())
+    colors = list(colors_of(box))
     assert sum(b > 225 and b - r > 30 and r > 120 and g > 100 for r, g, b in colors) >= 125, name
     assert sum(125 < r < 171 and 110 < g < 185 and b > 220 for r, g, b in colors) >= 10, name
     assert sum(185 < r < 222 and 180 < g < 225 and b > 225 for r, g, b in colors) >= 15, name
@@ -51,6 +54,31 @@ def check_rect(name, x, y, w, h, scale=1):
     l,t,r,b = [math.floor(v*scale+.5) for v in (x,y,x+w,y+h)]
     for i, j in ((l, t+(b-t)//3), (r-1, t+(b-t)*2//3), (l+(r-l)//3,t), (l+(r-l)*2//3,b-1)):
         assert min(im.getpixel((i,j))) >= 225, (name,i,j,im.getpixel((i,j)))
+
+def check_mode(name, selected):
+    im = Image.open(root / (name + ".png")).convert("L")
+    for mode, x in enumerate((400, 442, 483, 536, 578, 619)):
+        level = im.getpixel((x-11, 723)) - im.getpixel((x-11, 716))
+        assert (level > 30) == (mode == selected), (name, mode, level)
+
+def check_marks(name, rows, selected):
+    im = Image.open(root / (name + ".png")).convert("L")
+    for i, y in enumerate(rows):
+        box = im.crop((651, y - 6, 665, y + 6))
+        white = sum(box.histogram()[210:])
+        assert (white > 6) == (i in selected), (name, i, white)
+
+def check_audio(name, selected):
+    check_marks(name, (633,659,685), {selected})
+
+def check_action(name, y=739, scale=1):
+    im = Image.open(root / (name + ".png")).convert("L")
+    label = im.crop(tuple(round(i*scale) for i in (785, y-9, 845, y+9)))
+    assert sum(label.histogram()[175:]) > 50 * scale**2, name
+
+def check_shadow(full, partial, box):
+    a, b = [Image.open(root / (name + ".png")).convert("RGB").crop(box) for name in (full, partial)]
+    assert max(hi for lo,hi in ImageChops.difference(a,b).getextrema()) <= 2, (full, partial)
 
 def check_arrow(name, x, y, scale=1):
     """Compare the final KWin framebuffer with the installed theme at the event hotspot."""
@@ -77,7 +105,8 @@ def check_arrow(name, x, y, scale=1):
 
 def check_video(path, dims, audio):
     tracks = json.loads(run("ffprobe","-v","error","-show_streams","-of","json",path))["streams"]
-    assert [s["codec_name"] for s in tracks] == (["h264","aac"] if audio else ["h264"])
+    codec = "h264" if b" libx264 " in run("ffmpeg", "-hide_banner", "-encoders") else "mpeg4"
+    assert [s["codec_name"] for s in tracks] == ([codec, "aac"] if audio else [codec])
     video = tracks[0]
     assert (video["width"],video["height"]) == dims
     assert int(video["nb_frames"]) > 15 and float(video["duration"]) > 1
@@ -101,12 +130,12 @@ if scenario in ("probe", "suite"):
     for frame in ("during", "later"):
         assert min(pixel(frame,230,360)) > 225 and min(pixel(frame,799,500)) > 225
     assert patch("during") != patch("later"), "time stopped in the selected part of Overview"
-    assert pixel("panel",806,725)[2]>200
+    check_action("panel")
 if scenario == "settings":
     check_icon("settings", 284, 244)
     assert sizes == ["400x262"], sizes
     for frame in ("customPanel", "customOverview"):
-        assert pixel(frame,806,725)[2] > 200
+        check_action(frame)
     assert len(movies) == 1
     check_video(movies[0], (1200,800), False)
     print("Verified KDE Apply, six disabled defaults, live remaps, selection switching and recording stop")
@@ -119,29 +148,37 @@ elif scenario == "conflict":
     print("Verified preservation of an existing KDE shortcut, alternative binding and held-key capture")
 elif scenario.startswith("cursor"):
     scale = {"cursor":1,"cursor125":1.25,"cursor165":1.65}[scenario]
-    assert (root / "arrow.info").read_text().startswith("capitaine-cursors ")
+    expected_theme = run("kreadconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme").decode().strip()
+    assert expected_theme and (root / "arrow.info").read_text().startswith(expected_theme + " ")
     assert not images and not movies
     points = {"topButton":(810,63), "desktopButton":(813,728), "popup":(684,657),
               "chosen":(611,728), "run":(826,730), "hint":(813,728)}
-    for name,x in zip(("close","screen","window","area","record","video","details","capture"),
-                      (341,401,451,503,564,612,691,813)):
+    for name,x in zip(("close","screen","window","area","record","recordWindow","video","details","capture"),
+                      (341,401,442,483,536,578,619,691,813)):
         points[name] = (x,728)
     for name,(x,y) in points.items():
         check_arrow(name,x,y,scale)
     def rgb(name,x,y):
         return Image.open(root / (name + ".png")).getpixel((round(x*scale),round(y*scale)))[:3]
-    assert rgb("alternate",860,67)[2] > 210 and rgb("alternate",860,734)[2] < 150
+    check_action("alternate", 61, scale)
+    assert rgb("alternate",860,734)[2] < 150
     assert min(rgb("resized",318,460)) > 220 and min(rgb("resized",600,278)) > 220
-    assert rgb("start",860,734)[2] > 220 and rgb("run",860,734)[0] > 215
+    check_action("start", 739, scale)
+    check_action("run", 739, scale)
     print(f"Verified {len(points)} themed pointers at {scale:.0%}, toolbar placement and resize")
 elif scenario == "remember":
     assert sizes == ["107x82","485x310","1200x800","560x396"], sizes
-    for name in ("chosenArea","afterEscape","overviewArea","afterCapture","afterDisplay","afterWindow"):
+    for name in ("chosenArea","afterEscape","overviewArea","afterCapture","areaAfterDisplay","areaAfterWindow"):
         check_rect(name,145,150,485,310)
+        check_mode(name, 2)
+    check_mode("afterDisplay", 0)
+    check_mode("afterWindow", 1)
     print("Verified completed menu drag, move, resize, Escape, interrupted drag and independent quick shots")
 elif scenario == "reopen":
     assert sizes == ["107x82","485x310","1200x800","560x396","370x340"], sizes
     check_rect("afterLogin",740,300,370,340)
+    check_mode("afterLogin", 5)
+    check_audio("rememberedAudio", 1)
     check_rect("clamped",590,300,370,340,1.25)
     check_rect("layoutRestored",740,300,370,340)
     print("Verified exact area after a fresh KWin start, temporary scale change and return to Overview")
@@ -156,9 +193,83 @@ elif scenario == "suite":
     assert len(movies)==1
     check_arrow("editHover",1140,746)
     check_video(movies[0],(720,468),True)
+elif scenario == "record-window":
+    assert not images and len(movies) == 2, movies
+    check_mode("target", 4)
+    check_mode("rememberedWindow", 4)
+    check_video(movies[0], (560,396), True)
+    check_video(movies[1], (560,396), False)
+    # The moved window starts at (65,100). Its click at (155,220) should
+    # appear at (90,120) in the movie even though the cursor is disabled.
+    live = Image.open(root / "movedClick.png").convert("RGB").crop((123,188,187,252))
+    assert sum(min(rgb)>140 for rgb in colors_of(live)) > 65
+    raw = run("ffmpeg", "-v", "error", "-i", movies[0], "-an", "-vf",
+              "fps=15,crop=64:64:58:88,format=rgb24", "-f", "rawvideo", "-")
+    step = 64*64*3
+    rings = []
+    for i in range(0,len(raw),step):
+        im = Image.frombytes("RGB", (64,64), raw[i:i+step])
+        rings.append(sum(min(rgb)>140 for rgb in colors_of(im)) > 65)
+    assert sum(rings) >= 2 and not any(rings[-6:]), rings
+
+    # Resize changes the aspect ratio. Only the middle of the movie should
+    # have a black margin. The stopwatch covering the window must stay out.
+    raw = run("ffmpeg", "-v", "error", "-i", movies[0], "-an", "-vf",
+              "fps=5,scale=140:100,format=rgb24", "-f", "rawvideo", "-")
+    step = 140*100*3
+    frames = [Image.frombytes("RGB",(140,100),raw[i:i+step]) for i in range(0,len(raw),step)]
+    margins = [im.getpixel((25,4))[2] < 20 for im in frames]
+    assert sum(margins) >= 2 and not margins[0] and not margins[-1], margins
+    def blue(im):
+        return sum(b>90 and b-r>55 for r,g,b in colors_of(im))
+    assert blue(frames[-1]) > 9000
+    assert blue(Image.open(root / "covered.png").convert("RGB").crop((400,300,480,375))) < 200
+    for name in ("preview", "onClose"):
+        assert blue(Image.open(root / (name+".png")).convert("RGB").crop((938,595,1142,716))) > 5000
+    print("Verified window selection, movement, resizing, clicks, occlusion and save on close")
+elif scenario == "record-clicks":
+    assert len(movies) == 3 and not images
+    rows = (185,211,237,263,323,349,375,435,461,521,547,573,633,659,685)
+    check_marks("videoMenu", rows, {0,4,7,8,9,12})
+    check_marks("restoredClicks", rows, {0,4,7,8,9,13})
+    for name, shown in (("press", True), ("faded", False)):
+        patch = Image.open(root / (name + ".png")).convert("L").crop((248,268,312,332))
+        assert (sum(patch.histogram()[110:]) > 75) == shown, name
+
+    def check_ring(movie, x, y, enabled):
+        # The pointer is hidden and these positions are on the black desktop.
+        raw = run("ffmpeg", "-v", "error", "-i", movie, "-vf",
+                  f"crop=64:64:{x-32}:{y-32},format=gray", "-f", "rawvideo", "-")
+        frames = [raw[i:i+4096] for i in range(0,len(raw),4096)]
+        assert len(frames) > 15
+        visible = [sum(v > 110 for v in frame) > 75 for frame in frames]
+        assert any(visible) == enabled and not visible[0] and not visible[-1], (movie,x,y)
+        if enabled:
+            assert sum(visible) >= 3
+            # The center must stay clear of the expanding, fading ring.
+            assert all(frame[32*64+32] < 30 for frame in frames)
+
+    check_ring(movies[0], 40, 140, False)
+    check_ring(movies[1], 40, 140, True)
+    check_ring(movies[1], 40, 280, True)
+    check_ring(movies[1], 32, 360, False)
+    check_ring(movies[2], 150, 160, True)
+    print("Verified live and encoded clicks, fade, persistence, crop bounds and 125% scaling")
 elif scenario == "record":
     assert len(movies)==2
     check_arrow("stopHover",1120,40)
+    for name in ("movedBadge", "partialBadge"):
+        assert pixel(name,102,96)[0] > 230 and pixel(name,1125,35)[0] > 100
+    check_shadow("movedBadge", "partialBadge", (65,78,100,124))
+    check_shadow("recordingPreview", "partialPreview", (1167,640,1194,709))
+    check_mode("rememberedDisplay", 3)
+    check_mode("afterVideo", 5)
+    check_audio("defaultAudio", 0)
+    for name in ("recordingPreview", "folderHover"):
+        thumb = Image.open(root / (name + ".png")).convert("RGB").crop((938,595,1142,716))
+        assert sum(b > 95 and b-r > 60 for r,g,b in colors_of(thumb)) > 1000
+    assert pixel("folderHover",1055,746)[2] > 200
+    assert pixel("recordingPreview",1055,746)[2] < 100
     check_rect("afterVideo",300,250,660,378)
     check_video(movies[0],(1200,800),False)
     check_video(movies[1],(660,378),True)
@@ -183,18 +294,42 @@ elif scenario == "markup":
     assert layers[5].getpixel((235,165)) == (0,0,0), "cover must be opaque"
     assert len(set(img.tobytes() for img in layers)) == 7
     print("Verified 6 distinct tools, 6 undos, 6 redos, 13 clipboard/file pairs and unchanged original")
+elif scenario == "options":
+    copies = sorted((root / "Documents").glob("Screenshot*.png"))
+    assert not images and not movies and len(copies) == 2, copies
+    assert [size(path) for path in copies] == ["1200x800", "720x468"]
+    assert all(path.stat().st_mode & 0o077 == 0 for path in copies)
+    check_mode("fresh", 2)
+    check_marks("choices", (323,349,375,401,461,487,513,573,599,659,685), {2,5,10})
+    countdown = Image.open(root / "countdown.png").convert("L")
+    assert countdown.getpixel((1062,44)) > 200  # cancel glyph
+    assert sum(countdown.crop((1080,34,1168,54)).histogram()[180:]) >= 60
+    # In the short menu the keyboard scrolls to the checked last row.
+    short = Image.open(root / "shortMenu.png").convert("RGB")
+    assert short.getpixel((1108,598))[2] > 190
+    assert short.crop((702,586,728,610)).convert("L").getextrema()[1] > 210
+    print("Verified menu settings, countdown, cancellation and immediate desktop shortcut")
 elif scenario == "interaction":
-    assert sizes == ["480x320","505x290"] and not movies, (sizes,movies)
+    assert sizes == ["480x320","480x320","505x290"] and not movies, (sizes,movies)
+    assert (root / "unchanged.png").read_bytes() == images[0].read_bytes()
+    # The second shot includes the cursor on the static background beside the client.
+    cursor_box = (30,50,100,105)
+    a,b = [Image.open(path).convert("RGB").crop(cursor_box) for path in images[:2]]
+    assert ImageChops.difference(a,b).getbbox()
+    rows = (323,349,375,401,461,487,513,573,599,659,685)
+    check_marks("options", rows, {0,4,7,8,10})
+    check_marks("optionsRestored", rows, {0,4,7,8,9})
     check_arrow("hover",1140,746)
     for name in ("moved","back"):
         assert min(pixel(name,180,310)) > 220 and min(pixel(name,659,320)) > 220
         assert min(pixel(name,384,160)) > 220 and min(pixel(name,511,479)) > 220
-    assert pixel("repositioned",862,67)[2] > 210 and pixel("through",862,733)[2] < 160
+    check_action("repositioned", 61)
+    assert pixel("through",862,733)[2] < 160
     def audio(name):
         # The saved area at the bottom moves the reopened controls to the top.
-        y = 46 if name == "systemKeyboard" else 714
-        return Image.open(root / (name+".png")).crop((658,y,750,y+37)).tobytes()
-    assert pixel("systemKeyboard",860,65)[0] > 210
+        y = 61 if name == "systemKeyboard" else 739
+        return Image.open(root / (name+".png")).convert("L").crop((655,y-11,675,y+11)).point(lambda c: 255 if c>160 else 0).tobytes()
+    check_action("systemKeyboard", 61)
     assert audio("micKeyboard") == audio("micCancel") != audio("systemKeyboard")
     print("Verified move, edge resize, mode persistence, menu cancellation, reverse drag, input release and reload")
 elif scenario == "recovery":
@@ -202,6 +337,8 @@ elif scenario == "recovery":
     assert (root / "empty-clipboard.png").stat().st_size == 0
     assert (root / "recovered.png").read_bytes() == images[1].read_bytes()
     check_arrow("beforeTimeout",1140,746)
+    check_arrow("heldPreview",1140,746)
+    assert pixel("heldPreview",1118,744)[2] > 200
     # The longer success text extends beyond the saved-only message.
     def light_text(frame):
         stripe = Image.open(root / (frame + ".png")).crop((1042,743,1085,757)).convert("L")
@@ -217,7 +354,7 @@ elif scenario == "upgrade":
     check_arrow("afterRollback",813,728)
 elif scenario == "install":
     assert sizes == ["320x240","1200x800"], sizes
-    assert pixel("alias-panel",806,725)[2]>200
+    check_action("alias-panel")
 elif scenario == "window":
     assert sizes == ["560x396","560x396"], sizes
 elif scenario == "outputs":

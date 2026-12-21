@@ -39,9 +39,9 @@ sleep .55
 click 610 731
 glide 706 731 7
 click 706 731
-glide 666 631 7
+glide 666 547 7
 sleep .55
-click 666 631
+click 666 547
 glide 811 728 8
 sleep .75
 glide 960 628 9

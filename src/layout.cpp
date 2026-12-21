@@ -6,54 +6,133 @@
 QRect Overlay::control(int id) const
 {
     const bool small = compact();
-    const int naturalWidth = small ? 414 : 570;
+    const int naturalWidth = small ? 400 : 536;
     const int width = qMin(naturalWidth, qMax(1, host.width() - 16));
     const int margin = qBound(8, host.height() / 20, 34);
-    const int y = top ? host.y() + margin : host.y() + host.height() - margin - 64;
+    const int y = top ? host.y() + margin : host.y() + host.height() - margin - 54;
     const int x = host.x() + (host.width() - width) / 2;
-    const int pitch = small ? 42 : 48;
-    auto box = [&](int left, int dy, int w, int h) {
+    auto box = [&](int left, int w) {
         auto at = [&](int i) { return x + qRound(double(i * width) / naturalWidth); };
-        return QRect(at(left), y + dy, at(left + w) - at(left), h);
+        return QRect(at(left), y + 7, at(left + w) - at(left), 40);
     };
     switch (id) {
     case Close:
-        return box(8, 12, 38, 40);
-    case Sound:
-        return small ? box(299, 10, 48, 44) : box(342, 10, 102, 44);
+        return box(4, 36);
+    case Options:
+        return small ? box(270, 77) : box(315, 112);
     case Run:
-        return small ? box(354, 10, 50, 44) : box(452, 10, 108, 44);
+        return small ? box(351, 44) : box(437, 93);
     case Background:
-        return box(0, 0, naturalWidth, 64);
-    case AudioMenu:
-    case AudioOff:
-    case Microphone:
-    case SystemAudio: {
-        const int w = qMin(198, qMax(1, host.width() - 16));
-        const int left = qBound(host.left() + 8, control(Sound).center().x() - w / 2, host.right() - w - 7);
-        const int base = top ? y + 74 : y - 132;
-        if (id == AudioMenu)
-            return {left, base, w, 122};
-        return {left + 6, base + 7 + (id - AudioOff) * 36, w - 12, 36};
-    }
+        return {x, y, width, 54};
     default:
-        if (id < ScreenShot || id > RecordRegion)
+        if (id < ScreenShot || id >= ModeCount)
             return {};
-        return box((small ? 53 : 64) + id * pitch + (id >= RecordDisplay ? (small ? 17 : 20) : 0), 9, pitch - 2,
-                   46);
+        const int slot = modeSlot(Mode(id));
+        if (small)
+            return box(44 + slot * 36 + (id >= RecordDisplay ? 6 : 0), 35);
+        return box(49 + slot * 41 + (id >= RecordDisplay ? 13 : 0), 39);
     }
+}
+
+void Overlay::openMenu(Control id)
+{
+    menu = id;
+    menuFocus = -1;
+    scroll = maxScroll = 0;
+    popup = {};
+    items.clear();
+    menuTile = {};
+    if (menu == None)
+        return;
+
+    int y = 8;
+    auto add = [&](Control item, QString label, QString heading = {}) {
+        if (!heading.isEmpty())
+            y += items.isEmpty() ? 23 : 34;
+        items.append({item, label, heading, y});
+        y += 26;
+    };
+    auto toggle = [&](Control item, QString heading = {}) {
+        add(item, options[item - CopyShots].label, heading);
+    };
+    if (menu == OptionsMenu) {
+        add(SaveDefault, video() ? "Recordings" : "Screenshots", "Save to");
+        add(SaveDesktop, "Desktop");
+        add(SaveDocuments, "Documents");
+        add(SaveDownloads, "Downloads");
+        add(TimerOff, "None", "Timer");
+        add(Timer5, "5 Seconds");
+        add(Timer10, "10 Seconds");
+        toggle(ShowThumbnail, "Options");
+        toggle(RememberSelection);
+    }
+    if (video()) {
+        add(AudioOff, "None", "Audio Input");
+        add(Microphone, "Microphone");
+        add(SystemAudio, "System Audio");
+    }
+    if (menu == OptionsMenu) {
+        toggle(video() ? VideoCursor : ShotCursor, "Capture");
+        if (video())
+            toggle(ShowClicks);
+        toggle(video() ? RememberAudio : CopyShots);
+    }
+    const QRect bar = control(Background);
+    const int available = (top ? host.bottom() - bar.bottom() : bar.top() - host.top()) - 14;
+    const int h = qMin(y + 8, available);
+    const int w = qMin(menu == AudioMenu ? 192 : 238, host.width() - 16);
+    const int x = qBound(host.left() + 8, control(Options).x() - 6, host.right() - w - 7);
+    popup = {x, top ? bar.bottom() + 7 : bar.top() - h - 6, w, h};
+    maxScroll = y + 8 - h;
+    if (menu == AudioMenu)
+        focusItem(audio);
+}
+
+QRect Overlay::row(const MenuItem &item) const
+{
+    return {popup.left() + 5, popup.top() + item.y - scroll, popup.width() - 10, 26};
+}
+
+void Overlay::focusItem(int index)
+{
+    menuFocus = index;
+    const auto &item = items.at(index);
+    const int bottom = item.y + 26 + 8 - popup.height();
+    scroll = qBound(qMax(0, bottom), scroll, item.y - (item.heading.isEmpty() ? 8 : 31));
+}
+
+int Overlay::itemAt(int id) const
+{
+    for (int i = 0; i < items.size(); ++i)
+        if (items.at(i).id == id)
+            return i;
+    return -1;
+}
+
+bool Overlay::checked(Control id) const
+{
+    if (id >= SaveDefault && id <= SaveDownloads)
+        return saveTo == id - SaveDefault;
+    if (id >= TimerOff && id <= Timer10)
+        return delay == 5 * (id - TimerOff);
+    if (id >= AudioOff && id <= SystemAudio)
+        return audio == id - AudioOff;
+    return enabled(id);
 }
 
 int Overlay::hit(QPoint pt) const
 {
     if (!panel || dragging)
         return None;
-    if (menu)
-        for (int id = AudioOff; id <= AudioMenu; ++id)
-            if (control(id).contains(pt))
-                return id;
+    if (menu != None && popup.contains(pt)) {
+        if (popup.adjusted(0, 5, 0, -5).contains(pt))
+            for (const auto &item : items)
+                if (row(item).contains(pt))
+                    return item.id;
+        return menu;
+    }
     for (int id = ScreenShot; id <= Background; ++id)
-        if ((id != Sound || video()) && control(id).contains(pt))
+        if (control(id).contains(pt))
             return id;
     return None;
 }
@@ -91,7 +170,9 @@ Qt::Edges Overlay::edges(QPoint pt) const
 
 Qt::CursorShape Overlay::shape() const
 {
-    if (!selecting || !region() || menu || hit(pointer) != None || pressed != None)
+    if (badgeMoved)
+        return Qt::ClosedHandCursor;
+    if (!selecting || !region() || menu != None || hit(pointer) != None || pressed != None)
         return Qt::ArrowCursor;
     const Qt::Edges e = dragging ? resizing : edges(pointer);
     if (e & (Qt::LeftEdge | Qt::RightEdge)) {
@@ -111,16 +192,32 @@ Qt::CursorShape Overlay::shape() const
 
 QRect Overlay::badge() const
 {
-    return {host.right() - 146, host.top() + 22, 124, 44};
+    return QRect(host.right() - 160, host.top() + 22, 138, 44).translated(badgeOffset);
+}
+void Overlay::moveBadge(QPoint topLeft, const QRect &screen)
+{
+    const auto r = badge();
+    topLeft.setX(qBound(screen.left(), topLeft.x(), screen.right() - r.width() + 1));
+    topLeft.setY(qBound(screen.top(), topLeft.y(), screen.bottom() - r.height() + 1));
+    badgeOffset += topLeft - r.topLeft();
 }
 QRect Overlay::card() const
 {
-    const QSize size = preview.isNull() ? QSize(qMin(324, host.width() - 48), 54) : QSize(244, 180);
+    const QSize size = videoNotice        ? QSize(272, preview.isNull() ? 54 : 196)
+                       : preview.isNull() ? QSize(qMin(324, host.width() - 48), 54)
+                                          : QSize(244, 180);
     return QRect(host.bottomRight() - QPoint(size.width() + 23, size.height() + 27), size);
+}
+QRect Overlay::cardAction() const
+{
+    const auto r = card();
+    const int w = videoNotice ? 120 : 54;
+    const int y = preview.isNull() ? r.center().y() : r.bottom() - 20;
+    return {r.right() - w - 10, y - 14, w, 28};
 }
 QRect Overlay::passiveBounds() const
 {
-    return recording ? badge() : status.isEmpty() ? QRect() : card();
+    return (recording || remaining) ? badge() : status.isEmpty() ? QRect() : card();
 }
 QRectF Overlay::cursorBox() const
 {

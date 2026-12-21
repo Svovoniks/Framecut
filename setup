@@ -11,12 +11,16 @@ dropin="$HOME/.config/systemd/user/plasma-kwin_wayland.service.d/framecut.conf"
 marker="$root/installed"
 die() { echo "$*" >&2; exit 1; }
 test "$EUID" != 0 || die 'Run as the desktop user.'
+qdbus=qdbus6
+if ! command -v qdbus6 >/dev/null && command -v qdbus-qt6 >/dev/null; then
+    qdbus=qdbus-qt6
+fi
 reload() {
     kbuildsycoca6 --noincremental
     if [[ -S "${XDG_RUNTIME_DIR:-}/systemd/private" ]]; then systemctl --user daemon-reload; fi
 }
 loaded() {
-    [[ "$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded framecut)" = true ]]
+    [[ "$("$qdbus" org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded framecut)" = true ]]
 }
 check_build() {
     local dir=build/kwin/effects/plugins arch kwin installed binary report running
@@ -33,11 +37,11 @@ check_build() {
             die "Incompatible or missing libraries for $binary. Check your Plasma packages."
         fi
     done
-    for program in python3 kbuildsycoca6 kreadconfig6 kwriteconfig6 qdbus6; do
+    for program in python3 kbuildsycoca6 kreadconfig6 kwriteconfig6 "$qdbus"; do
         command -v "$program" >/dev/null || die "Missing required program: $program"
     done
     if [[ "$1" == update ]]; then
-        running=$(qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation | sed -n 's/^KWin version: //p')
+        running=$("$qdbus" org.kde.KWin /KWin org.kde.KWin.supportInformation | sed -n 's/^KWin version: //p')
         [[ "$running" == "$kwin" ]] || die "Running KWin differs from $kwin. Sign out and back in first."
     fi
     echo "Framecut build matches KWin $kwin on $arch."
@@ -110,7 +114,7 @@ update|rollback)
         check_icon "$artwork"
         migrate_icon=true
     fi
-    python3 -B tools/update.py "$1"
+    FRAMECUT_QDBUS="$qdbus" python3 -B tools/update.py "$1"
     if [[ "$migrate_icon" == true ]]; then set_icon icon; fi
     ;;
 icon|blue-icon|restore-icon)
@@ -119,7 +123,7 @@ icon|blue-icon|restore-icon)
     ;;
 keys)
     [[ -f "$marker" ]] && loaded || die 'Enable the installed Framecut effect before switching keyd.'
-    qdbus6 org.kde.kglobalaccel /component/framecut org.kde.kglobalaccel.Component.shortcutNames | grep -Fxq FramecutControls || die 'Update Framecut and confirm its shortcuts in KDE first.'
+    "$qdbus" org.kde.kglobalaccel /component/framecut org.kde.kglobalaccel.Component.shortcutNames | grep -Fxq FramecutControls || die 'Update Framecut and confirm its shortcuts in KDE first.'
     python3 tools/keys.py enable
     ;;
 restore-keys)
@@ -127,16 +131,16 @@ restore-keys)
     ;;
 remove)
     [[ -f "$marker" ]] || die 'No managed installation.'
-    if loaded && [[ "$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.debug framecut busy)" == true ]]; then
+    if loaded && [[ "$("$qdbus" org.kde.KWin /Effects org.kde.kwin.Effects.debug framecut busy)" == true ]]; then
         die 'Finish the pending capture or recording before removal.'
     fi
     if [[ -e "$root/keyd-before.conf" ]]; then python3 tools/keys.py restore; fi
     if loaded; then
-        qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect framecut
+        "$qdbus" org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect framecut
         if loaded; then die 'Framecut is still loaded. Stop recording and disable the effect first.'; fi
     fi
     kwriteconfig6 --file kwinrc --group Plugins --key framecutEnabled --delete
-    python3 -B tools/update.py clean
+    FRAMECUT_QDBUS="$qdbus" python3 -B tools/update.py clean
     remove_icon
     state="${XDG_STATE_HOME:-$HOME/.local/state}/framecut"
     rm -f "$state/selection.ini"

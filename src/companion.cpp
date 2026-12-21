@@ -18,37 +18,50 @@ int main(int argc, char **argv)
         app.setDesktopFileName("org.framecut.Capture");
         return editShot(app.arguments()[2]);
     }
-    QCoreApplication app(argc, argv);
-    const auto a = app.arguments();
-    if ((argc != 7 && argc != 8) || (a[1] != "record" && a[1] != "shot"))
+    // KPipeWire 6.6 queries the Qt platform while negotiating video formats.
+    QGuiApplication app(argc, argv);
+    auto a = app.arguments();
+    const bool window = a.removeAll("--window");
+    const bool copy = !a.removeAll("--no-copy");
+    const bool showCursor = a.removeAll("--show-cursor");
+    const bool hideCursor = a.removeAll("--hide-cursor");
+    if ((a.size() != 7 && a.size() != 8) || (a[1] != "record" && a[1] != "shot"))
         return 2;
     const QRect rect(a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt());
     if (rect.width() < 2 || rect.height() < 2)
         return 2;
     const bool video = a[1] == "record";
+    const QUuid windowId = window ? QUuid(a.value(7)) : QUuid();
+    if (window && (!video || windowId.isNull()))
+        return 2;
     QString path = destination(video);
     if (path.isEmpty()) {
         qWarning() << "Could not create the capture directory";
         return 1;
     }
     QJsonObject reply{{"path", path}};
+    QImage image;
     if (video) {
         if (!QStringList{"mic", "system", "off"}.contains(a[6]))
             return 2;
         const auto temp = path.chopped(4) + ".part.mp4";
-        if (record(rect, a[6], temp, a.value(7)) != 0 || !QFile::rename(temp, path)) {
+        const QString output = window ? QString() : a.value(7);
+        if (record(rect, a[6], temp, output, windowId, !hideCursor, image) != 0 || !QFile::rename(temp, path)) {
             if (!QFileInfo(temp).size())
                 QFile::remove(temp);
             return 1;
         }
     } else {
         QString error;
-        const auto image = screenshot(rect, a[6] == "-" ? QString() : a[6], a.value(7), error);
+        image = screenshot(rect, a[6] == "-" ? QString() : a[6], a.value(7), showCursor, error);
         if (image.isNull() || !savePng(image, path)) {
             qWarning() << "Unable to save screenshot" << error;
             return 1;
         }
-        reply["copied"] = copyPng(path);
+        if (copy)
+            reply["copied"] = copyPng(path);
+    }
+    if (!image.isNull()) {
         QBuffer buffer;
         buffer.open(QIODevice::WriteOnly);
         image.scaled(440, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(&buffer, "PNG");

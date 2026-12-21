@@ -10,6 +10,7 @@ import sys
 import tempfile
 import keys
 
+qdbus = os.environ.get("FRAMECUT_QDBUS", "qdbus6")
 root = Path.home() / ".local/lib/framecut"
 versions = root / "versions"
 helper = root / "framecut"
@@ -23,7 +24,7 @@ fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 def call(method, *args):
     return subprocess.check_output(
-        ["qdbus6", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects." + method, *args],
+        [qdbus, "org.kde.KWin", "/Effects", "org.kde.kwin.Effects." + method, *args],
         text=True, timeout=5).strip()
 
 
@@ -33,7 +34,7 @@ def version():
 
 def registered_actions():
     return set(subprocess.check_output(
-        ["qdbus6", "org.kde.kglobalaccel", "/component/framecut",
+        [qdbus, "org.kde.kglobalaccel", "/component/framecut",
          "org.kde.kglobalaccel.Component.shortcutNames"], text=True, timeout=5).splitlines())
 
 
@@ -108,12 +109,12 @@ def activate(target, fallback):
 def clean():
     # Unloading leaves the user's choices dormant for subsequent upgrades.
     # Only an explicit uninstall removes our own entries from KDE.
-    components = subprocess.check_output(["qdbus6", "org.kde.kglobalaccel"],
+    components = subprocess.check_output([qdbus, "org.kde.kglobalaccel"],
                                          text=True, timeout=5).splitlines()
     if "/component/framecut" in components:
         for action in shortcut_ids & registered_actions():
             removed = subprocess.check_output(
-                ["qdbus6", "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel.unregister",
+                [qdbus, "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel.unregister",
                  "framecut", action], text=True, timeout=5).strip()
             if removed != "true":
                 sys.exit("Could not remove shortcut " + action)

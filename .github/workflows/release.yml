@@ -64,9 +64,44 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  native:
+    name: ${{ matrix.distro }} x86-64 / ${{ matrix.format }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: Kubuntu 26.04
+            format: deb
+            image: ubuntu@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c
+          - distro: Fedora 45 KDE
+            format: rpm
+            image: registry.fedoraproject.org/fedora@sha256:193d847ec9c20d1b92838355b752a91c4dc2898c02cbe2e74ec455ce76e000fe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, install and check the package in its distribution
+        env:
+          FORMAT: ${{ matrix.format }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          mkdir source dist
+          git archive HEAD | tar -xf - -C source
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          docker run --rm --init -v "$PWD/source:/src:ro" -v "$PWD/dist:/out" \
+            -e FORMAT -e SOURCE_DATE_EPOCH "$IMAGE" bash /src/.github/build-native
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framecut-${{ matrix.format }}
+          path: dist/*.${{ matrix.format }}
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish GitHub release
-    needs: build
+    needs: [build, native]
     if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -86,19 +121,32 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          files=(Framecut-"${tag#v}"-kwin-*-x86_64.tar.gz)
-          [[ ${#files[@]} -eq 2 ]]
-          for file in "${files[@]}"; do gzip -t "$file"; done
+          shopt -s nullglob
+          archives=(Framecut-"${tag#v}"-kwin-*-x86_64.tar.gz)
+          deb=(framecut-"${tag#v}"-ubuntu26.04-kwin-*-amd64.deb)
+          rpm=(framecut-"${tag#v}"-fedora45-kwin-*-x86_64.rpm)
+          [[ ${#archives[@]} -eq 2 && ${#deb[@]} -eq 1 && ${#rpm[@]} -eq 1 ]]
+          gzip -t "${archives[@]}"
+          dpkg-deb --info "${deb[0]}"
+          [[ $(od -An -tx1 -N4 "${rpm[0]}" | tr -d ' ') == edabeedb ]]
+          files=("${archives[@]}" "${deb[0]}" "${rpm[0]}")
           sha256sum "${files[@]}" > SHA256SUMS
           cat > notes.md <<'END'
-          **KDE Plasma Wayland · Arch Linux and compatible x86-64 systems**
+          **KDE Plasma Wayland · x86-64**
 
-          1. Run `kwin_wayland --version`. Download the **Framecut** archive below that matches all three version numbers. The automatic source archives require compilation.
-          2. Extract it and open a terminal in the extracted folder.
-          3. Run `./setup check`, then `./setup install` without sudo. Save your work and sign out and back in.
-          4. Press **Alt+Shift+5** for controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the desktop.
+          - Record a single window, even while it moves or other windows cover it.
+          - Choose the save folder, timer, audio and mouse click highlights in Options. Framecut remembers your last capture mode and area.
+          - Drag the recording timer and hover over a preview to keep it open. Recording previews can reveal the video in its folder.
 
-          Keep the folder for `./setup remove`. Use `./setup update` for an existing, loaded installation. The effect runs inside KWin. Use only a matching build.
+          Run `kwin_wayland --version` and match **all three numbers** and your distribution to the filename below.
+
+          - **Kubuntu 26.04** — install the DEB with `sudo apt install ./framecut-*.deb`.
+          - **Fedora 45 KDE** — install the RPM with `sudo dnf install ./framecut-*.rpm`.
+          - **Arch Linux and compatible systems** — extract the matching `.tar.gz` and open a terminal in that folder.
+
+          As your desktop user, run `framecut check` and `framecut install` (use `./setup` in place of `framecut` for the archive). Save your work and sign out and back in. For an existing loaded installation on the same KWin version, use `framecut update` or `./setup update`.
+
+          Press **Alt+Shift+5** for controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the desktop.
           END
           printf '\n[Requirements and installation](https://github.com/%s/blob/%s/INSTALL.md) · [Source and recovery](https://github.com/%s/tree/%s)\n' \
             "$GH_REPO" "$tag" "$GH_REPO" "$tag" >> notes.md

@@ -49,6 +49,7 @@ state KWin::OverviewEffect 1
 # The area follows the display it was drawn on when the pointer changes displays.
 drv move 1700 480
 shortcut 5
+click 2076 1254 # switch the remembered display mode back to area
 drag 1300 120 1836 430
 key 1
 drv move 410 230

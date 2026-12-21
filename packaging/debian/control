@@ -1,0 +1,13 @@
+Source: framecut
+Section: graphics
+Priority: optional
+Maintainer: Svovoniks <55157921+Svovoniks@users.noreply.github.com>
+Homepage: https://github.com/Svovoniks/Framecut
+
+Package: framecut
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${kwin:Depends}, bash, python3, libkf6config-bin, libkf6service-bin, qdbus-qt6, wl-clipboard, ffmpeg
+Recommends: pipewire-pulse
+Description: Screenshot and screen recording controls for KDE Plasma Wayland
+ Capture a display, window or area from the desktop or Overview.
+ Run framecut install as your desktop user to enable the effect.
