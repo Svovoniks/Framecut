@@ -72,9 +72,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - distro: Debian 13
+            format: deb
+            image: debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
           - distro: Kubuntu 26.04
             format: deb
             image: ubuntu@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c
+          - distro: Kubuntu 26.10
+            format: deb
+            image: ubuntu@sha256:ed2128eae94f1dce83f9aafb8e1dc2e3f098b5ce733ed4a13ccaf94330e3e0a8
           - distro: Fedora 45 KDE
             format: rpm
             image: registry.fedoraproject.org/fedora@sha256:193d847ec9c20d1b92838355b752a91c4dc2898c02cbe2e74ec455ce76e000fe
@@ -94,7 +100,7 @@ jobs:
             -e FORMAT -e SOURCE_DATE_EPOCH "$IMAGE" bash /src/.github/build-native
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: framecut-${{ matrix.format }}
+          name: framecut-${{ matrix.distro }}-${{ matrix.format }}
           path: dist/*.${{ matrix.format }}
           if-no-files-found: error
           retention-days: 7
@@ -123,30 +129,37 @@ jobs:
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           shopt -s nullglob
           archives=(Framecut-"${tag#v}"-kwin-*-x86_64.tar.gz)
-          deb=(framecut-"${tag#v}"-ubuntu26.04-kwin-*-amd64.deb)
           rpm=(framecut-"${tag#v}"-fedora45-kwin-*-x86_64.rpm)
-          [[ ${#archives[@]} -eq 2 && ${#deb[@]} -eq 1 && ${#rpm[@]} -eq 1 ]]
+          [[ ${#archives[@]} -eq 2 && ${#rpm[@]} -eq 1 ]]
           gzip -t "${archives[@]}"
-          dpkg-deb --info "${deb[0]}"
           [[ $(od -An -tx1 -N4 "${rpm[0]}" | tr -d ' ') == edabeedb ]]
-          files=("${archives[@]}" "${deb[0]}" "${rpm[0]}")
+          files=("${archives[@]}" "${rpm[0]}")
+          for target in debian13 ubuntu26.04 ubuntu26.10; do
+            deb=(framecut-"${tag#v}-$target"-kwin-*-amd64.deb)
+            [[ ${#deb[@]} -eq 1 ]]
+            kwin=${deb[0]##*-kwin-}
+            [[ $(dpkg-deb -f "${deb[0]}" Version) == "${tag#v}-1+$target+kwin${kwin%-amd64.deb}" ]]
+            files+=("${deb[0]}")
+          done
           sha256sum "${files[@]}" > SHA256SUMS
           cat > notes.md <<'END'
           **KDE Plasma Wayland · x86-64**
 
-          - Record a single window, even while it moves or other windows cover it.
-          - Choose the save folder, timer, audio and mouse click highlights in Options. Framecut remembers your last capture mode and area.
-          - Drag the recording timer and hover over a preview to keep it open. Recording previews can reveal the video in its folder.
+          Framecut now has separate builds for Debian 13 and Kubuntu 26.10 alongside Kubuntu 26.04, Fedora 45 KDE and Arch Linux.
 
           Run `kwin_wayland --version` and match **all three numbers** and your distribution to the filename below.
 
-          - **Kubuntu 26.04** — install the DEB with `sudo apt install ./framecut-*.deb`.
+          - **Debian 13** — `sudo apt install ./framecut-*-debian13-*.deb`
+          - **Kubuntu 26.04** — `sudo apt install ./framecut-*-ubuntu26.04-*.deb`
+          - **Kubuntu 26.10** — `sudo apt install ./framecut-*-ubuntu26.10-*.deb`
           - **Fedora 45 KDE** — install the RPM with `sudo dnf install ./framecut-*.rpm`.
           - **Arch Linux and compatible systems** — extract the matching `.tar.gz` and open a terminal in that folder.
 
           As your desktop user, run `framecut check` and `framecut install` (use `./setup` in place of `framecut` for the archive). Save your work and sign out and back in. For an existing loaded installation on the same KWin version, use `framecut update` or `./setup update`.
 
           Press **Alt+Shift+5** for controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the desktop.
+
+          On Debian 13 with KWin 6.3, window recordings exclude title bars. Screen recordings may include a software cursor. The timer hides when there is no space outside the recording. Press **Alt+Shift+5** or **Escape** to stop and save.
           END
           printf '\n[Requirements and installation](https://github.com/%s/blob/%s/INSTALL.md) · [Source and recovery](https://github.com/%s/tree/%s)\n' \
             "$GH_REPO" "$tag" "$GH_REPO" "$tag" >> notes.md

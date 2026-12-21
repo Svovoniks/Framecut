@@ -84,10 +84,10 @@ class Driver : public ScreenEffect
     int requestedEffectChainPosition() const override { return -5; }
     void beforePaint(ScreenPrePaintData &data) override
     {
-        displayPass = data.view && data.view->backendOutput();
+        displayPass = isDisplayPass(data);
     }
-    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, const Region &,
-                    LogicalOutput *out) override
+    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, const ScreenRegion &,
+                    ScreenOutput *out) override
     {
         if (!displayPass || dump.isEmpty() || !out || (!which.isEmpty() && which != out->name()))
             return;
@@ -96,8 +96,13 @@ class Driver : public ScreenEffect
             im = rt.image()->copy();
         else {
             glReadPixels(0, 0, im.width(), im.height(), GL_RGBA, GL_UNSIGNED_BYTE, im.bits());
-            if (rt.transform().kind() != OutputTransform::FlipY)
+            if (rt.transform().kind() != OutputTransform::FlipY) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
                 im.flip();
+#else
+                im = im.mirrored();
+#endif
+            }
         }
         qWarning() << "test dump" << out->name() << rt.size() << vp.scale() << QRectF(vp.renderRect())
                    << rt.transform().kind();
@@ -154,7 +159,7 @@ class Driver : public ScreenEffect
     Q_SCRIPTABLE void partial(QString name, int x, int y)
     {
         dump = name;
-        effects->addRepaint(Rect(x, y, 32, 32));
+        effects->addRepaint(ScreenRect(x, y, 32, 32));
     }
     Q_SCRIPTABLE void snap(QString name)
     {
@@ -166,7 +171,7 @@ class Driver : public ScreenEffect
         const auto windows = effects->stackingOrder();
         for (auto *w : windows) {
             if (w->isNormalWindow() && !w->isDeleted()) {
-                w->window()->moveResize(RectF(x, y, width, height));
+                w->window()->moveResize(ScreenRectF(x, y, width, height));
                 return true;
             }
         }

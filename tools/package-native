@@ -6,8 +6,8 @@ umask 022
 cd "$(dirname "$0")/.."
 source /etc/os-release
 case "${1:-}:$ID" in
-    deb:ubuntu|rpm:fedora) ;;
-    *) echo "Use tools/package-native deb on Ubuntu or rpm on Fedora." >&2; exit 1 ;;
+    deb:debian|deb:ubuntu|rpm:fedora) ;;
+    *) echo "Use tools/package-native deb on Debian or Ubuntu, or rpm on Fedora." >&2; exit 1 ;;
 esac
 tools/package
 version=$(python3 -c 'import json; print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
@@ -26,14 +26,14 @@ chmod 755 "$payload/usr/bin/framecut"
 chmod -R go-w "$payload"
 
 if [[ "$1" == deb ]]; then
-    # Keep Ubuntu's epoch and permit packaging revisions of the same upstream release.
+    # Keep the distribution's epoch and permit revisions of the same upstream release.
     installed=$(dpkg-query -W -f='${Version}' kwin-wayland)
     epoch=${installed%%"$kwin"*}
     [[ "$epoch" =~ ^([0-9]+:)?$ ]]
     next="${kwin%.*}.$((${kwin##*.}+1))"
     cp -r packaging/debian "$scratch/"
     cd "$scratch"
-    pkgversion="$version-1+ubuntu$VERSION_ID+kwin$kwin"
+    pkgversion="$version-1+${ID}${VERSION_ID}+kwin$kwin"
     cat >debian/changelog <<CHANGELOG
 framecut ($pkgversion) $VERSION_CODENAME; urgency=medium
 
@@ -45,7 +45,7 @@ CHANGELOG
     dpkg-shlibdeps "$payload/usr/lib/framecut/build/"{framecut,kwin/effects/plugins/framecut.so}
     dpkg-gencontrol -pframecut -P"$payload" \
         "-Vkwin:Depends=kwin-wayland (>= $epoch$kwin), kwin-wayland (<< $epoch$next~)"
-    dpkg-deb --root-owner-group --build "$payload" "$dist/framecut-${version}-ubuntu${VERSION_ID}-kwin-${kwin}-amd64.deb"
+    dpkg-deb --root-owner-group --build "$payload" "$dist/framecut-${version}-${ID}${VERSION_ID}-kwin-${kwin}-amd64.deb"
 else
     kwin_package=$(rpm -qf /usr/bin/kwin_wayland --qf '%{NAME} = %{EPOCHNUM}:%{VERSION}')
     rpmbuild -bb --define "_topdir $scratch/rpmbuild" --define "payload $payload" \

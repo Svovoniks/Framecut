@@ -228,7 +228,7 @@ class Framecut : public ScreenEffect
                 damage |= oldBox.toAlignedRect();
             if (ui.drawPointer)
                 damage |= ui.cursorBox().toAlignedRect();
-            effects->addRepaint(Rect(damage));
+            effects->addRepaint(ScreenRect(damage));
         }
     }
     void showHint(int id)
@@ -362,7 +362,7 @@ class Framecut : public ScreenEffect
             return;
         // Keep the rectangle relative to its main display, even when the
         // palette was opened on another one. Store only completed selections.
-        LogicalOutput *owner = nullptr;
+        ScreenOutput *owner = nullptr;
         qint64 largest = 0;
         for (auto out : effects->screens()) {
             const auto part = ui.selection.intersected(QRect(out->geometry()));
@@ -458,17 +458,28 @@ class Framecut : public ScreenEffect
         const int delay = ui.panel ? ui.delay : 0;
         clear();
         busy = true;
-        ui.clickArea = video && ui.enabled(ShowClicks) ? box : QRect();
+        ui.clickArea = video ? box : QRect();
         job.setProcessEnvironment(environment(ui.saveTo));
         job.setProgram(helper());
         job.setArguments(args);
         ui.badgeOffset = {};
+        ui.badgeExclusion = {};
         if (delay) {
             ui.remaining = delay;
             cursor();
             countdown.start(1000);
         } else
             startCapture();
+    }
+    // KWin 6.3 copies the composited framebuffer for output and region
+    // streams. Window streams always render just the selected client.
+    bool streamIncludesOverlay() const
+    {
+#ifdef FRAMECUT_KWIN_6_3
+        return ui.mode == RecordDisplay || ui.mode == RecordRegion;
+#else
+        return false;
+#endif
     }
     void startCapture()
     {
@@ -482,6 +493,14 @@ class Framecut : public ScreenEffect
             }
         }
         ui.recording = ui.video();
+        if (streamIncludesOverlay()) {
+            QList<QRect> screens{ui.host};
+            for (auto *out : effects->screens()) {
+                if (out->geometry() != ui.host)
+                    screens.append(out->geometry());
+            }
+            ui.placeBadgeOutside(ui.clickArea, screens);
+        }
         ui.seconds = -1;
         cursor();
         repaint();
@@ -753,19 +772,25 @@ class Framecut : public ScreenEffect
             if (!window || window->isDeleted() || effects->activeFullScreenEffect() ||
                 input()->pointer()->focus() != window->window())
                 return;
+#ifdef FRAMECUT_KWIN_6_3
+            ui.clickArea = window->clientGeometry().toAlignedRect();
+#else
             ui.clickArea = QRectF(window->frameGeometry()).toAlignedRect();
+#endif
         }
         if (!ui.clickArea.contains(pt) || job.bytesToWrite() >= 1024)
             return;
         const auto local = pt - ui.clickArea.topLeft();
         const ClickPosition click{local.x(), local.y(), ui.clickArea.width(), ui.clickArea.height()};
-        job.write(reinterpret_cast<const char *>(&click), sizeof(click));
+        // A composited stream already includes the live ring.
+        if (!streamIncludesOverlay())
+            job.write(reinterpret_cast<const char *>(&click), sizeof(click));
         if (ui.clicks.size() == ClickRing::maxActive) {
-            effects->addRepaint(Rect(ui.clicks.front().bounds()));
+            effects->addRepaint(ScreenRect(ui.clicks.front().bounds()));
             ui.clicks.removeFirst();
         }
         ui.clicks.emplaceBack(pt);
-        effects->addRepaint(Rect(ui.clicks.back().bounds()));
+        effects->addRepaint(ScreenRect(ui.clicks.back().bounds()));
         if (ui.clicks.size() == 1)
             elapsed.setInterval(33);
     }
@@ -928,7 +953,7 @@ class Framecut : public ScreenEffect
             if (!ui.clicks.isEmpty()) {
                 // Invalidate the final frame too, so no ring remains on a static desktop.
                 for (const auto &click : std::as_const(ui.clicks))
-                    effects->addRepaint(Rect(click.bounds()));
+                    effects->addRepaint(ScreenRect(click.bounds()));
                 ui.clicks.removeIf([](const ClickRing &ring) { return ring.expired(); });
                 if (ui.clicks.isEmpty())
                     elapsed.setInterval(250);
@@ -936,7 +961,8 @@ class Framecut : public ScreenEffect
             const int seconds = started.elapsed() / 1000;
             if (ui.seconds != seconds) {
                 ui.seconds = seconds;
-                effects->addRepaint(Rect(ui.badge().adjusted(-26, -26, 26, 26)));
+                if (!ui.badge().isEmpty())
+                    effects->addRepaint(ScreenRect(ui.badge().adjusted(-26, -26, 26, 26)));
             }
         });
         connect(&job, &QProcess::finished, this,
@@ -991,13 +1017,17 @@ class Framecut : public ScreenEffect
     }
     void beforePaint(ScreenPrePaintData &data) override
     {
-        displayPass = data.view && data.view->backendOutput();
-        // Do not paint the timer or preview into the screencast's offscreen view.
-        if (displayPass && ui.selecting)
+        displayPass = isDisplayPass(data);
+        if (displayPass && ui.selecting) {
+#ifdef FRAMECUT_KWIN_6_3
+            data.paint = infiniteRegion();
+#else
             data.paint = Region::infinite();
+#endif
+        }
     }
-    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, const Region &damage,
-                    LogicalOutput *out) override
+    void afterPaint(const RenderTarget &rt, const RenderViewport &vp, const ScreenRegion &damage,
+                    ScreenOutput *out) override
     {
         if (displayPass && isActive() && out && !effects->isScreenLocked())
             ui.draw(rt, vp, out->geometry(), damage);

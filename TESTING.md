@@ -6,9 +6,9 @@ The [build workflow](.github/workflows/release.yml) runs on pushes to `main`, ve
 
 Each Arch build runs the layout test and packages the binaries. [The archive test](tests/release) unpacks the download, checks the libraries, rejects mismatched KWin and CPU targets, then runs the Overview and installation scenarios in private Wayland sessions. The input driver stays outside the download. To repeat these checks on an existing download, build the test tools with `make test-build` on a matching system and run `tests/release /path/to/Framecut-….tar.gz` from the repository root.
 
-The [native package jobs](.github/build-native) compile against Ubuntu 26.04 and Fedora 45 KWin headers in pinned containers with current distribution packages. Each runs the layout tests, builds the archive payload with [tools/package-native](tools/package-native), installs the DEB or RPM via the package manager and runs `framecut check` as an ordinary user. The check verifies the installed KWin version and resolves dynamic symbols in both binaries. It leaves the desktop user's installation untouched.
+The [native package jobs](.github/build-native) compile against KWin headers from Debian 13, Ubuntu 26.04, Ubuntu 26.10 and Fedora 45 in pinned containers with current distribution packages. Each runs the layout tests, builds the archive payload with [tools/package-native](tools/package-native), installs the DEB or RPM via the package manager and runs `framecut check` as an ordinary user. The check verifies the installed KWin version and resolves dynamic symbols in both binaries. It leaves the desktop user's installation untouched.
 
-To publish a release, set `KPlugin.Version` in [src/framecut.json](src/framecut.json) to a new three-part version, push the commit to `main` and check all four builds in [Actions](https://github.com/Svovoniks/Framecut/actions/workflows/release.yml). From that tested commit, run
+To publish a release, set `KPlugin.Version` in [src/framecut.json](src/framecut.json) to a new three-part version, push the commit to `main` and check all six builds in [Actions](https://github.com/Svovoniks/Framecut/actions/workflows/release.yml). From that tested commit, run
 
 ```sh
 version=$(python3 -c 'import json; print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
@@ -16,7 +16,7 @@ git tag -a "v$version" -m "Framecut $version"
 git push origin "refs/tags/v$version"
 ```
 
-GitHub rebuilds the tag, checks that the version matches and publishes both archives, the DEB and the RPM with `SHA256SUMS` to [Releases](https://github.com/Svovoniks/Framecut/releases) only after all four builds pass. Branch runs leave temporary artifacts in Actions.
+GitHub rebuilds the tag, checks each DEB's package version against its filename and publishes both archives, all three DEBs and the RPM with `SHA256SUMS` to [Releases](https://github.com/Svovoniks/Framecut/releases) only after all six builds pass. Branch runs leave temporary artifacts in Actions.
 
 ## Selector and Options menu
 

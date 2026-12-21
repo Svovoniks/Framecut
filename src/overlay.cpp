@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "overlay.h"
 #include <core/renderviewport.h>
+#ifdef FRAMECUT_KWIN_6_3
+#include <core/pixelgrid.h>
+#include <effect/globals.h>
+#endif
 #include <opengl/glshadermanager.h>
 #include <opengl/glshader.h>
 #include <opengl/gltexture.h>
@@ -93,15 +97,32 @@ class Layer
     const KWin::RenderTarget &rt;
     const KWin::RenderViewport &vp;
     QRect output;
-    const KWin::Region &damage;
+    const ScreenRegion &damage;
     KWin::ShaderBinder shader{KWin::ShaderTrait::MapTexture};
     // Adjacent dimming and frame strips can share a single texture for each
     // colour. Discard it before leaving this output's OpenGL context.
     std::unique_ptr<KWin::GLTexture> solidTexture;
     QColor solidColor;
 
+    ScreenRect scaled(const QRectF &rect) const
+    {
+#ifdef FRAMECUT_KWIN_6_3
+        return KWin::snapToPixelGrid(KWin::scaledRect(rect, vp.scale()));
+#else
+        return ScreenRectF(rect).scaled(vp.scale()).rounded();
+#endif
+    }
+    static ScreenRegion fullRegion()
+    {
+#ifdef FRAMECUT_KWIN_6_3
+        return KWin::infiniteRegion();
+#else
+        return ScreenRegion::infinite();
+#endif
+    }
+
   public:
-    Layer(const KWin::RenderTarget &target, const KWin::RenderViewport &v, QRect o, const KWin::Region &region)
+    Layer(const KWin::RenderTarget &target, const KWin::RenderViewport &v, QRect o, const ScreenRegion &region)
         : rt(target), vp(v), output(o), damage(region)
     {
         glEnable(GL_BLEND);
@@ -114,28 +135,44 @@ class Layer
             return;
         // A reused buffer already has the previous shadow outside the painted
         // region. Blending it again there makes its opacity depend on buffer age.
-        const auto device = vp.mapToDeviceCoordinates(KWin::RectF(r)).rounded();
+#ifdef FRAMECUT_KWIN_6_3
+        // KWin 6.3 reports damage in global logical coordinates. Clip before
+        // scaling so adjacent pieces meet on the same device pixel.
+        const auto device = scaled(r);
+        QRegion clipped;
+        for (const QRect &part : damage.intersected(r.toAlignedRect()))
+            clipped += scaled(part);
+        if (clipped.isEmpty())
+            return;
+        const bool complete = clipped == device;
+#else
+        const auto device = vp.mapToDeviceCoordinates(ScreenRectF(r)).rounded();
         if (!damage.intersects(device))
             return;
+        const bool complete = damage.contains(device);
+#endif
         auto tex = KWin::GLTexture::upload(im);
         if (!tex)
             return;
-        if (damage.contains(device)) {
+        if (complete) {
             render(r, tex.get());
             return;
         }
-        const auto clipped = damage.intersected(device);
-        const auto target = KWin::RectF(r).scaled(vp.scale()).rounded();
+#ifndef FRAMECUT_KWIN_6_3
+        const auto intersection = damage.intersected(device);
+        const auto clipped = intersection.rects();
+#endif
+        const auto target = scaled(r);
         const qreal sx = qreal(im.width()) / device.width(), sy = qreal(im.height()) / device.height();
         tex->setFilter(GL_LINEAR);
         tex->bind();
-        for (const auto &part : clipped.rects()) {
+        for (const auto &part : clipped) {
             const QPoint offset = part.topLeft() - device.topLeft();
             auto m = vp.projectionMatrix();
             m.translate(target.x() + offset.x(), target.y() + offset.y());
             shader.shader()->setUniform(KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix, m);
-            const KWin::RectF source(offset.x() * sx, offset.y() * sy, part.width() * sx, part.height() * sy);
-            tex->render(source, KWin::Region::infinite(), part.size());
+            const ScreenRectF source(offset.x() * sx, offset.y() * sy, part.width() * sx, part.height() * sy);
+            tex->render(source, fullRegion(), part.size());
         }
         tex->unbind();
     }
@@ -144,7 +181,7 @@ class Layer
         if (!tex)
             return;
         auto m = vp.projectionMatrix();
-        const auto target = KWin::RectF(r).scaled(vp.scale()).rounded();
+        const auto target = scaled(r);
         m.translate(target.x(), target.y());
         shader.shader()->setUniform(KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix, m);
         tex->setFilter(GL_LINEAR);
@@ -163,7 +200,7 @@ class Layer
         if (!tex)
             return;
         KWin::GLFramebuffer fbo(tex.get());
-        if (!fbo.valid() || !fbo.blitFromRenderTarget(rt, vp, KWin::Rect(box), KWin::Rect(QPoint(), size)))
+        if (!fbo.valid() || !fbo.blitFromRenderTarget(rt, vp, ScreenRect(box), ScreenRect(QPoint(), size)))
             return;
         tex->setFilter(GL_LINEAR);
         tex->setWrapMode(GL_CLAMP_TO_EDGE);
@@ -171,7 +208,7 @@ class Layer
         tex->generateMipmaps();
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 3);
 
-        const auto dest = KWin::Rect(box).scaled(vp.scale()).rounded();
+        const auto dest = scaled(box);
         QPainterPath clip;
         clip.addRoundedRect(QRectF(QPoint(), dest.size()).adjusted(1, 1, -1, -1), radius * vp.scale(),
                             radius * vp.scale());
@@ -181,8 +218,8 @@ class Layer
             auto m = vp.projectionMatrix();
             m.translate(dest.x() + band.x(), dest.y() + band.y());
             shader.shader()->setUniform(KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix, m);
-            tex->render(KWin::RectF(band.x() * sx, band.y() * sy, band.width() * sx, band.height() * sy),
-                        KWin::Region::infinite(), band.size());
+            tex->render(ScreenRectF(band.x() * sx, band.y() * sy, band.width() * sx, band.height() * sy),
+                        fullRegion(), band.size());
         }
         tex->unbind();
     }
@@ -207,7 +244,7 @@ class Layer
             return;
         }
         // Round both edges in global device coordinates just as KWin does.
-        const auto target = KWin::Rect(box).scaled(vp.scale()).rounded();
+        const auto target = scaled(box);
         QImage im(target.size(), QImage::Format_ARGB32_Premultiplied);
         im.fill(Qt::transparent);
         QPainter p(&im);
@@ -661,7 +698,7 @@ void previewCard(Layer &layer, const Overlay &ui)
 } // namespace
 
 void Overlay::draw(const KWin::RenderTarget &rt, const KWin::RenderViewport &vp, const QRect &screen,
-                   const KWin::Region &damage) const
+                   const ScreenRegion &damage) const
 {
     Layer layer(rt, vp, screen, damage);
     if (remaining) {
@@ -679,7 +716,8 @@ void Overlay::draw(const KWin::RenderTarget &rt, const KWin::RenderViewport &vp,
     } else if (recording) {
         for (const auto &click : clicks)
             layer.tile(click.bounds().intersected(clickArea), [&](QPainter &p) { click.paint(p); });
-        recordingBadge(layer, *this);
+        if (!badge().isEmpty())
+            recordingBadge(layer, *this);
     } else if (!status.isEmpty())
         previewCard(layer, *this);
     else if (selecting) {

@@ -6,16 +6,26 @@ snap fullselect
 click 817 734
 sleep 2
 snap fullrec
-drv move 1120 40
-hidden
-snap stopHover
-# Move into the static part of Overview to compare the shadow on a partial repaint.
-drag 1120 40 160 92
-drv move 430 470
-snap movedBadge
-snap partialBadge 67 86
-[[ "$(kw /Effects org.kde.kwin.Effects.debug framecut busy)" = true ]]
-click 160 92
+check_badge() {
+    drv move 1120 40
+    hidden
+    snap stopHover
+    drag 1120 40 160 92
+    drv move 430 470
+    snap movedBadge
+    snap partialBadge 67 86
+    [[ "$(kw /Effects org.kde.kwin.Effects.debug framecut busy)" = true ]]
+    click 160 92
+}
+read -r arch kwin < build/kwin/effects/plugins/target
+if [[ "$kwin" == 6.3.* ]]; then
+    # One monitor and no space outside the recorded area.
+    drv move 1120 40
+    visible
+    key 1
+else
+    check_badge
+fi
 wait_capture
 snap recordingPreview
 snap partialPreview 1160 658
@@ -43,7 +53,11 @@ drv button false
 snap resized
 key 28
 sleep 2
-key 1
+if [[ "$kwin" == 6.3.* ]]; then
+    check_badge
+else
+    key 1
+fi
 sleep 1.5
 state desktop 1
 drv move 520 380

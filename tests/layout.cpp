@@ -90,6 +90,20 @@ int main()
             REQUIRE(ui.badge().topLeft() == ui.host.topLeft());
             ui.moveBadge(ui.host.bottomRight(), ui.host);
             REQUIRE(ui.badge().bottomRight() == ui.host.bottomRight());
+            ui.badgeOffset = {};
+            const auto corner = ui.badge();
+            ui.placeBadgeOutside(corner, {ui.host});
+            REQUIRE(ui.host.contains(ui.badge()) && !ui.badge().intersects(corner));
+            const auto safe = ui.badge();
+            ui.moveBadge(corner.topLeft(), ui.host);
+            REQUIRE(ui.badge() == safe);
+            ui.badgeExclusion = {};
+            ui.placeBadgeOutside(ui.host, {ui.host});
+            REQUIRE(ui.badge().isEmpty());
+            ui.badgeExclusion = {};
+            const QRect other = ui.host.translated(ui.host.width(), 0);
+            ui.placeBadgeOutside(ui.host, {ui.host, other});
+            REQUIRE(other.contains(ui.badge()));
             ui.videoNotice = true;
             for (auto image : {QImage(), QImage(440, 256, QImage::Format_RGB32)}) {
                 ui.preview = image;

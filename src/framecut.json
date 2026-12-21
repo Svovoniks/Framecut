@@ -1,7 +1,7 @@
 {
     "KPlugin": {
         "Name": "Framecut",
-        "Version": "2.3.0",
+        "Version": "2.3.1",
         "Description": "Capture the live desktop and Overview",
         "Category": "Tools",
         "EnabledByDefault": false,

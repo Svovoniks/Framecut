@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "clicks.h"
+#include "painttypes.h"
 #include <QImage>
 #include <QList>
 #include <QPoint>
@@ -10,7 +11,6 @@
 
 namespace KWin
 {
-class Region;
 class RenderTarget;
 class RenderViewport;
 } // namespace KWin
@@ -56,6 +56,7 @@ struct Overlay {
     bool top = false, dragging = false, moving = false, drawPointer = false;
     bool badgeHeld = false, badgeMoved = false, videoNotice = false;
     QPoint badgeOffset;
+    QRect badgeExclusion;
     QRect clickArea;
     QList<ClickRing> clicks;
     Control menu = None;
@@ -106,13 +107,14 @@ struct Overlay {
     Qt::Edges edges(QPoint pt) const;
     Qt::CursorShape shape() const;
     QRect badge() const;
+    void placeBadgeOutside(const QRect &capture, const QList<QRect> &screens);
     void moveBadge(QPoint topLeft, const QRect &screen);
     QRect card() const;
     QRect cardAction() const;
     QRect passiveBounds() const;
     QRectF cursorBox() const;
     void draw(const KWin::RenderTarget &rt, const KWin::RenderViewport &vp, const QRect &screen,
-              const KWin::Region &damage) const;
+              const ScreenRegion &damage) const;
 
     // CPU-side cache only. No GL resources survive a change of compositor context.
     struct Tile {

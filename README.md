@@ -14,7 +14,9 @@ Run `kwin_wayland --version` before downloading. Choose the file for your distri
 
 | System | Download | Install from the download directory |
 | --- | --- | --- |
-| Kubuntu 26.04 | `.deb` | `sudo apt install ./framecut-*.deb` |
+| Debian 13 (Trixie) | `.deb` | `sudo apt install ./framecut-*-debian13-*.deb` |
+| Kubuntu 26.04 | `.deb` | `sudo apt install ./framecut-*-ubuntu26.04-*.deb` |
+| Kubuntu 26.10 | `.deb` | `sudo apt install ./framecut-*-ubuntu26.10-*.deb` |
 | Fedora 45 KDE | `.rpm` | `sudo dnf install ./framecut-*.rpm` |
 | Arch Linux and compatible systems such as CachyOS | `.tar.gz` | Extract the matching Framecut archive and open a terminal in its folder. |
 
@@ -75,7 +77,9 @@ Click **Options** next to Capture or Record, or press **O**. A checkmark shows t
 - **Capture** lets you set **Show Mouse Pointer** separately for screenshots and recordings. By default, only recordings include the pointer. Screenshot modes also offer **Copy to Clipboard**.
 - **Show Mouse Clicks** adds a brief ring at each mouse press, both on screen and in the saved recording. It works with the pointer hidden. Clicks outside the capture area and on the recording pill are excluded. The setting is off by default and Framecut remembers your choice.
 
-The recording timer starts with the first video frame. Drag the recording pill anywhere on a display or across displays. Click it to stop and save. Framecut’s controls stay out of recordings.
+The recording timer starts with the first video frame. Drag the recording pill to move it or click it to stop and save.
+
+On Debian 13 with KWin 6.3, the timer stays outside the recorded area. If the recording covers every display, the timer hides. Press **Alt+Shift+5** or **Escape** to stop and save. KWin 6.3 records windows without their title bars and may include a software cursor in screen recordings even with **Show Mouse Pointer** turned off.
 
 Each capture gets a unique name and user-only file permissions. By default a PNG is also copied to the Wayland clipboard through `wl-copy`. If copying fails, the preview says “Saved only”. Videos are file-only.
 
@@ -85,7 +89,7 @@ Click a screenshot thumbnail to annotate. In Overview, editing waits until you l
 
 ## Build and test
 
-Run as the desktop user with the installed KWin headers and libraries. The Arch builds target KWin 6.7.4 and 6.8.4. The DEB and RPM use the KWin versions in their distribution repositories. The KWin plugin interface is versioned, so rebuild and rerun the tests after upgrades.
+Run as the desktop user with the installed KWin headers and libraries. The Arch builds target KWin 6.7.4 and 6.8.4. Each DEB and RPM uses the KWin version in its distribution's repositories. The KWin plugin interface is versioned, so rebuild and rerun the tests after upgrades.
 
 ```sh
 make -j3

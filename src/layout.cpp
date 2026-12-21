@@ -192,14 +192,36 @@ Qt::CursorShape Overlay::shape() const
 
 QRect Overlay::badge() const
 {
-    return QRect(host.right() - 160, host.top() + 22, 138, 44).translated(badgeOffset);
+    const auto box = QRect(host.right() - 160, host.top() + 22, 138, 44).translated(badgeOffset);
+    return box.intersects(badgeExclusion) ? QRect() : box;
+}
+void Overlay::placeBadgeOutside(const QRect &capture, const QList<QRect> &screens)
+{
+    const QRect initial = badge();
+    // Include the shadow. An empty badge has neither a drawing nor a hit target.
+    badgeExclusion = capture.adjusted(-22, -22, 22, 22);
+    if (!badge().isEmpty())
+        return;
+    for (const QRect &screen : screens) {
+        const QRect inset = screen.adjusted(22, 22, -22, -22);
+        for (int y : {inset.top(), inset.bottom() - initial.height() + 1}) {
+            for (int x : {inset.right() - initial.width() + 1, inset.left()}) {
+                const QRect candidate(QPoint(x, y), initial.size());
+                if (screen.contains(candidate) && !candidate.intersects(badgeExclusion)) {
+                    badgeOffset += candidate.topLeft() - initial.topLeft();
+                    return;
+                }
+            }
+        }
+    }
 }
 void Overlay::moveBadge(QPoint topLeft, const QRect &screen)
 {
     const auto r = badge();
     topLeft.setX(qBound(screen.left(), topLeft.x(), screen.right() - r.width() + 1));
     topLeft.setY(qBound(screen.top(), topLeft.y(), screen.bottom() - r.height() + 1));
-    badgeOffset += topLeft - r.topLeft();
+    if (!badgeExclusion.intersects(QRect(topLeft, r.size())))
+        badgeOffset += topLeft - r.topLeft();
 }
 QRect Overlay::card() const
 {

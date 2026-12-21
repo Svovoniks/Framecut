@@ -1,12 +1,15 @@
 CXX ?= g++
 MOC ?= $(shell pkg-config --variable=libexecdir Qt6Core)/moc
-QT = Qt6Quick Qt6DBus Qt6Widgets KF6CoreAddons libdrm epoxy
-CPPFLAGS = -I/usr/include/kwin $(addprefix -I/usr/include/KF6/,KConfig KConfigCore KConfigGui KWindowSystem KGlobalAccel) $(shell pkg-config --cflags $(QT)) -Isrc -Ibuild
-ifneq ($(shell grep '^\#define KWIN_PLUGIN_VERSION_STRING "6\.6\.' /usr/include/kwin/config-kwin.h),)
+QT = Qt6Quick Qt6DBus Qt6Widgets libdrm epoxy
+CPPFLAGS = -I/usr/include/kwin $(addprefix -I/usr/include/KF6/,KConfig KConfigCore KConfigGui KCoreAddons KWindowSystem KGlobalAccel) $(shell pkg-config --cflags $(QT)) -Isrc -Ibuild
+KWIN_VERSION := $(shell awk '/^\#define KWIN_PLUGIN_VERSION_STRING / {gsub(/"/,"",$$3); print $$3}' /usr/include/kwin/config-kwin.h)
+ifneq ($(filter 6.3.%,$(KWIN_VERSION)),)
+CPPFLAGS += -DFRAMECUT_KWIN_6_3
+else ifneq ($(filter 6.6.%,$(KWIN_VERSION)),)
 CPPFLAGS += -DFRAMECUT_KWIN_6_6
 endif
 CXXFLAGS = -std=c++23 -fPIC -O1 -g1 -Wall -Wextra
-LIBS = $(shell pkg-config --libs $(QT)) -lkwin -lKF6ConfigCore -lKF6GlobalAccel
+LIBS = $(shell pkg-config --libs $(QT)) -lkwin -lKF6ConfigCore -lKF6CoreAddons -lKF6GlobalAccel
 PLUGINS = build/kwin/effects/plugins
 all: $(PLUGINS)/framecut.so build/framecut
 build $(PLUGINS):
@@ -17,11 +20,11 @@ build/driver.moc: tests/driver.cpp tests/driver.json | build
 	$(MOC) $(CPPFLAGS) $< -o $@
 VERSION = $(shell python3 -c 'import json;print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
 build/fixture/framecut.so: VERSION = fixture
-$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h src/clicks.h src/screeneffect.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
+$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h src/clicks.h src/screeneffect.h src/painttypes.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFRAMECUT_VERSION='"$(VERSION)"' -fvisibility=hidden -fvisibility-inlines-hidden -shared -Wl,-z,defs $(filter %.cpp,$^) -o $@ $(LIBS)
-	awk -v arch="$$(uname -m)" '/^#define KWIN_PLUGIN_VERSION_STRING / {gsub(/"/,"",$$3); print arch, $$3}' /usr/include/kwin/config-kwin.h > $(@D)/target
-build/test-plugins/kwin/effects/plugins/driver.so: tests/driver.cpp src/screeneffect.h build/driver.moc | $(PLUGINS)
+	printf '%s %s\n' "$$(uname -m)" "$(KWIN_VERSION)" > $(@D)/target
+build/test-plugins/kwin/effects/plugins/driver.so: tests/driver.cpp src/screeneffect.h src/painttypes.h build/driver.moc | $(PLUGINS)
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -shared -Wl,-z,defs $(filter %.cpp,$^) -o $@ $(LIBS)
 build/pulse: tests/pulse.cpp | build
@@ -67,5 +70,5 @@ demo: test-build
 clean:
 	rm -rf build
 
-build/layout-test: tests/layout.cpp src/layout.cpp src/overlay.h src/clicks.h | build
+build/layout-test: tests/layout.cpp src/layout.cpp src/overlay.h src/clicks.h src/painttypes.h | build
 	$(CXX) $(CXXFLAGS) -Isrc $(filter %.cpp,$^) -o $@ $(shell pkg-config --cflags --libs Qt6Gui)

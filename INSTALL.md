@@ -6,12 +6,16 @@ Run `kwin_wayland --version` and choose the file for your distribution from [Git
 
 To verify the download, save `SHA256SUMS` from the same release alongside the file. Run `sha256sum --check --ignore-missing SHA256SUMS` in that directory and check that your file is listed as `OK`.
 
-## Kubuntu 26.04 and Fedora 45 KDE
+## Debian, Kubuntu and Fedora KDE
 
 In the download directory, install the package for your system. Use the exact filename if you have several versions.
 
-- On Kubuntu, run `sudo apt install ./framecut-*.deb`.
+- On Debian 13 (Trixie), run `sudo apt install ./framecut-*-debian13-*.deb`.
+- On Kubuntu 26.04, run `sudo apt install ./framecut-*-ubuntu26.04-*.deb`.
+- On Kubuntu 26.10, run `sudo apt install ./framecut-*-ubuntu26.10-*.deb`.
 - On Fedora, run `sudo dnf install ./framecut-*.rpm`.
+
+Each DEB uses its distribution's KWin, Qt and KDE libraries. Choose the build for your exact distribution release, even if another DEB has the same KWin version. If you use backports, check that your installed KWin still matches the filename.
 
 The package installs the `framecut` command and a copy of the binaries under `/usr/lib/framecut`. Each desktop user enables the effect separately. **Run these commands without sudo.**
 
@@ -35,6 +39,8 @@ The archive needs the Plasma desktop, KPipeWire, Python 3 and Qt 6 tools includi
 Press **Alt+Shift+5** to open the controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the whole desktop. Change shortcuts in **System Settings → Keyboard → Shortcuts → Framecut**. There is no launcher entry. The optional keyd commands are specific to the original development machine. Skip them on a normal installation.
 
 Recordings use H.264 when FFmpeg has libx264 and MPEG-4 Part 2 otherwise, including on stock Fedora 45. Both save as MP4.
+
+On Debian 13 with KWin 6.3, the timer hides when it cannot fit outside the recorded area. Use **Alt+Shift+5** or **Escape** to stop and save. Window recording captures the client area. Screen recordings may include a software cursor.
 
 Removing the effect clears Framecut settings and leaves your saved captures intact. For recovery from a failed login see the [rollback instructions](https://github.com/Svovoniks/Framecut#rollback-and-recovery).
 
