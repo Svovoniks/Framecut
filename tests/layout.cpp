@@ -59,7 +59,10 @@ int main()
                         ui.openMenu(menu);
                         REQUIRE(ui.host.contains(ui.popup));
                         REQUIRE(!ui.popup.intersects(bar));
-                        REQUIRE(ui.items.size() == (menu == AudioMenu ? 3 : ui.video() ? 15 : 11));
+                        REQUIRE(ui.items.size() == (menu == AudioMenu ? 3 : ui.video() ? 15 : 12));
+                        REQUIRE((ui.itemAt(SaveClipboard) >= 0) == !ui.video());
+                        REQUIRE((ui.itemAt(CopyShots) >= 0) == !ui.video());
+                        REQUIRE(ui.checked(SaveDefault) && !ui.checked(SaveClipboard));
                         REQUIRE((ui.itemAt(ShowClicks) >= 0) == (menu == OptionsMenu && ui.video()));
                         REQUIRE(!ui.checked(ShowClicks));
                         for (int i = 0; i < ui.items.size(); ++i) {
@@ -72,6 +75,13 @@ int main()
                         ui.focusItem(0);
                         REQUIRE(ui.scroll == 0);
                     }
+                    ui.clipboardOnly = true;
+                    ui.openMenu(OptionsMenu);
+                    REQUIRE(ui.itemAt(CopyShots) == -1);
+                    REQUIRE(ui.checked(SaveClipboard) == !ui.video());
+                    REQUIRE(ui.checked(SaveDefault) == ui.video());
+                    REQUIRE((ui.itemAt(SaveClipboard) >= 0) == !ui.video());
+                    ui.clipboardOnly = false;
                     ui.dragging = true;
                     REQUIRE(ui.hit(run.center()) == None);
                     ui.dragging = false;

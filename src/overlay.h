@@ -33,6 +33,7 @@ enum Control {
     SaveDesktop,
     SaveDocuments,
     SaveDownloads,
+    SaveClipboard,
     TimerOff,
     Timer5,
     Timer10,
@@ -81,6 +82,7 @@ struct Overlay {
     };
     QList<MenuItem> items;
     QRect popup;
+    bool clipboardOnly = false;
     int scroll = 0, maxScroll = 0, saveTo = 0, delay = 0, remaining = 0;
     void openMenu(Control id);
     void focusItem(int index);
@@ -97,6 +99,7 @@ struct Overlay {
     int seconds = -1;
 
     bool video() const { return mode >= RecordDisplay; }
+    bool clipboardShot() const { return !video() && clipboardOnly; }
     bool window() const { return mode == WindowShot || mode == RecordWindow; }
     bool region() const { return mode == RegionShot || mode == RecordRegion; }
     bool valid() const { return selection.width() >= 2 && selection.height() >= 2; }

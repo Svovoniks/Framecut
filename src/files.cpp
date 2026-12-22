@@ -37,15 +37,22 @@ bool savePng(const QImage &image, const QString &path)
     QSaveFile file(path);
     return !path.isEmpty() && file.open(QIODevice::WriteOnly) && image.save(&file, "PNG") && file.commit();
 }
-bool copyPng(const QString &path)
+bool copyPng(const QString &path, const QImage &image)
 {
     QString exe = QStandardPaths::findExecutable("wl-copy");
     if (exe.isEmpty())
         exe = QDir::homePath() + "/.local/lib/area-shot/wl-copy";
     QProcess copy;
-    copy.setStandardInputFile(path);
+    if (!path.isEmpty())
+        copy.setStandardInputFile(path);
     copy.setStandardOutputFile(QProcess::nullDevice());
     copy.setStandardErrorFile(QProcess::nullDevice());
     copy.start(exe, {"--type", "image/png"});
+    if (path.isEmpty()) {
+        // Stream the PNG directly to wl-copy without creating even a temporary screenshot.
+        if (!image.save(&copy, "PNG"))
+            return false;
+        copy.closeWriteChannel();
+    }
     return copy.waitForFinished(4000) && copy.exitStatus() == QProcess::NormalExit && copy.exitCode() == 0;
 }

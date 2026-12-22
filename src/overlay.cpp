@@ -689,8 +689,8 @@ void previewCard(Layer &layer, const Overlay &ui)
             label(p, {r.x() + 37., y - 15., action.x() - r.x() - 40., 30.}, ui.status, 12, paper, QFont::Medium,
                   Qt::AlignVCenter | Qt::AlignLeft);
             roundBox(p, action, 9, buttonHot ? QColor("#257dec") : QColor(255, 255, 255, 25));
-            label(p, action, ui.videoNotice ? "Show in folder" : "Edit", 12, buttonHot ? paper : accent,
-                  QFont::DemiBold);
+            const auto button = ui.videoNotice ? "Show in folder" : ui.clipboardShot() ? "Done" : "Edit";
+            label(p, action, button, 12, buttonHot ? paper : accent, QFont::DemiBold);
         },
         &ui.message,
         ui.status + QString::number(ui.preview.cacheKey()) + QString::number(hot) + QString::number(buttonHot));

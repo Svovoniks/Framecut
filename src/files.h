@@ -5,5 +5,5 @@
 
 QString destination(bool video, bool edited = false);
 bool savePng(const QImage &image, const QString &path);
-bool copyPng(const QString &path);
+bool copyPng(const QString &path, const QImage &image = {});
 int editShot(const QString &path);

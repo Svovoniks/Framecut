@@ -23,6 +23,7 @@ int main(int argc, char **argv)
     auto a = app.arguments();
     const bool window = a.removeAll("--window");
     const bool copy = !a.removeAll("--no-copy");
+    const bool clipboardOnly = a.removeAll("--clipboard-only");
     const bool showCursor = a.removeAll("--show-cursor");
     const bool hideCursor = a.removeAll("--hide-cursor");
     if ((a.size() != 7 && a.size() != 8) || (a[1] != "record" && a[1] != "shot"))
@@ -32,10 +33,10 @@ int main(int argc, char **argv)
         return 2;
     const bool video = a[1] == "record";
     const QUuid windowId = window ? QUuid(a.value(7)) : QUuid();
-    if (window && (!video || windowId.isNull()))
+    if ((window && (!video || windowId.isNull())) || (clipboardOnly && (video || !copy)))
         return 2;
-    QString path = destination(video);
-    if (path.isEmpty()) {
+    const QString path = clipboardOnly ? QString() : destination(video);
+    if (!clipboardOnly && path.isEmpty()) {
         qWarning() << "Could not create the capture directory";
         return 1;
     }
@@ -54,12 +55,18 @@ int main(int argc, char **argv)
     } else {
         QString error;
         image = screenshot(rect, a[6] == "-" ? QString() : a[6], a.value(7), showCursor, error);
-        if (image.isNull() || !savePng(image, path)) {
-            qWarning() << "Unable to save screenshot" << error;
+        if (image.isNull() || (!clipboardOnly && !savePng(image, path))) {
+            qWarning() << "Unable to capture screenshot" << error;
             return 1;
         }
-        if (copy)
-            reply["copied"] = copyPng(path);
+        if (copy) {
+            const bool copied = copyPng(path, image);
+            if (!copied && clipboardOnly) {
+                qWarning() << "Unable to copy screenshot to clipboard";
+                return 1;
+            }
+            reply["copied"] = copied;
+        }
     }
     if (!image.isNull()) {
         QBuffer buffer;

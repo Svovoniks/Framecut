@@ -3,7 +3,7 @@ state desktop 1
 drv move 600 400
 shortcut 5
 click 702 736
-click 702 375 # Documents
+click 702 349 # Documents
 key 24
 click 712 487 # 5 Seconds
 key 24

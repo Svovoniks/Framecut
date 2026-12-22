@@ -2,6 +2,8 @@
 state desktop 1
 drv move 600 400
 shortcut 5
+key 24
+click 720 401 # Clipboard Only for screenshots must leave recording files enabled.
 click 612 733
 click 706 734
 snap videoMenu

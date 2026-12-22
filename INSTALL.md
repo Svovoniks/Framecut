@@ -38,7 +38,9 @@ The archive needs the Plasma desktop, KPipeWire, Python 3 and Qt 6 tools includi
 
 Press **Alt+Shift+5** to open the controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the whole desktop. Change shortcuts in **System Settings → Keyboard → Shortcuts → Framecut**. There is no launcher entry. The optional keyd commands are specific to the original development machine. Skip them on a normal installation.
 
-Recordings use H.264 when FFmpeg has libx264 and MPEG-4 Part 2 otherwise, including on stock Fedora 45. Both save as MP4.
+To copy screenshots without saving files, choose a screenshot mode and select **Options → Save to → Clipboard Only**. This also applies to quick captures. Choose a folder again to save screenshots. If copying fails in clipboard-only mode, Framecut shows an error and leaves no file.
+
+To highlight mouse presses, choose a recording mode and enable **Options → Capture → Show Mouse Clicks**. Recordings use H.264 when FFmpeg has libx264 and MPEG-4 Part 2 otherwise, including on stock Fedora 45. Both save as MP4.
 
 On Debian 13 with KWin 6.3, the timer hides when it cannot fit outside the recorded area. Use **Alt+Shift+5** or **Escape** to stop and save. Window recording captures the client area. Screen recordings may include a software cursor.
 

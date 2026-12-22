@@ -14,12 +14,14 @@ images = sorted((root / "Pictures/Screenshots").glob("Screenshot*.png"))
 movies = sorted((root / "Videos/Recordings").glob("*.mp4"))
 log = (root / "kwin.log").read_text()
 changes = re.findall(r'Full-screen effect changed "([^ ]+)', log)
-expected = [] if scenario in ("markup", "options", "record-clicks") else ["KWin::OverviewEffect"]
+expected = [] if scenario in ("markup", "options", "clipboard", "record-clicks") else ["KWin::OverviewEffect"]
 if scenario in ("suite", "record", "record-window", "window", "outputs"):
     expected.append("desktop")
 assert changes == expected, changes
 if scenario == "recovery":
     assert log.count("Framecut:") == 1 and "No such file" in log, [line for line in log.splitlines() if "Framecut:" in line]
+elif scenario == "clipboard":
+    assert log.count("Framecut:") == 1 and "Unable to copy screenshot to clipboard" in log, log
 else:
     assert "Framecut:" not in log, [line for line in log.splitlines() if "Framecut:" in line]
 for file in images + movies:
@@ -124,6 +126,7 @@ def check_video(path, dims, audio):
     print(f"Verified {dims[0]}x{dims[1]} video, {video['nb_frames']} frames, audio={audio}")
 
 sizes = list(map(size,images))
+shot_rows = (297,323,349,375,401,461,487,513,573,599,659,685)
 if scenario in ("probe", "suite"):
     assert sizes[0] == "570x480"
     assert pixel("initial",40,350)[0] > pixel("during",40,350)[0] + 40
@@ -308,7 +311,7 @@ elif scenario == "options":
     assert [size(path) for path in copies] == ["1200x800", "720x468"]
     assert all(path.stat().st_mode & 0o077 == 0 for path in copies)
     check_mode("fresh", 2)
-    check_marks("choices", (323,349,375,401,461,487,513,573,599,659,685), {2,5,10})
+    check_marks("choices", shot_rows, {2,6,11})
     countdown = Image.open(root / "countdown.png").convert("L")
     assert countdown.getpixel((1062,44)) > 200  # cancel glyph
     assert sum(countdown.crop((1080,34,1168,54)).histogram()[180:]) >= 60
@@ -317,6 +320,15 @@ elif scenario == "options":
     assert short.getpixel((1108,598))[2] > 190
     assert short.crop((702,586,728,610)).convert("L").getextrema()[1] > 210
     print("Verified menu settings, countdown, cancellation and immediate desktop shortcut")
+elif scenario == "clipboard":
+    assert sizes == ["720x468"] and not movies, sizes
+    captured = [size(root / (name + ".png")) for name in ("area","region","window","desktop")]
+    assert captured == ["720x468","428x304","560x396","1200x800"], captured
+    check_marks("clipboardMenu", (323,349,375,401,427,487,513,539,599,625,685), {4,5,9})
+    check_marks("recordingMenu", (185,211,237,263), {0})
+    check_marks("fileMenu", shot_rows, {0,5,8,9})
+    assert pixel("clipboardPreview",954,746)[1] > 150
+    print("Verified clipboard-only screenshots, failure, persistence and return to file-only capture")
 elif scenario == "interaction":
     assert sizes == ["480x320","480x320","505x290"] and not movies, (sizes,movies)
     assert (root / "unchanged.png").read_bytes() == images[0].read_bytes()
@@ -324,9 +336,8 @@ elif scenario == "interaction":
     cursor_box = (30,50,100,105)
     a,b = [Image.open(path).convert("RGB").crop(cursor_box) for path in images[:2]]
     assert ImageChops.difference(a,b).getbbox()
-    rows = (323,349,375,401,461,487,513,573,599,659,685)
-    check_marks("options", rows, {0,4,7,8,10})
-    check_marks("optionsRestored", rows, {0,4,7,8,9})
+    check_marks("options", shot_rows, {0,5,8,9,11})
+    check_marks("optionsRestored", shot_rows, {0,5,8,9,10})
     check_arrow("hover",1140,746)
     for name in ("moved","back"):
         assert min(pixel(name,180,310)) > 220 and min(pixel(name,659,320)) > 220

@@ -44,8 +44,8 @@ If another action already owns a default, Framecut leaves it unchecked on first 
 
 | Keys after installation | Action |
 | --- | --- |
-| Alt+Shift+3 or Meta+Shift+F9 | Save and copy the whole workspace across displays. |
-| Alt+Shift+4 or Meta+Shift+F10 | Drag in either direction and release to save and copy an area. Tap Space before dragging to select a window, then click its live thumbnail or desktop window. Space switches back. |
+| Alt+Shift+3 or Meta+Shift+F9 | Capture the whole workspace across displays. |
+| Alt+Shift+4 or Meta+Shift+F10 | Drag in either direction and release to capture an area. Tap Space before dragging to select a window, then click its live thumbnail or desktop window. Space switches back. |
 | Alt+Shift+5 or Meta+Shift+F11 | Open the floating controls in your last capture mode. During recording, press again to stop. |
 | Escape | Close a menu, cancel selection or cancel a countdown. During recording, stop and save. |
 | Tab, Shift+Tab and Enter | Select the next or previous mode and confirm. |
@@ -71,21 +71,22 @@ Framecut follows that window as it moves. Other windows can cover it without app
 Click **Options** next to Capture or Record, or press **O**. A checkmark shows the current choice. Use the arrow keys to move through the menu and Space or Enter to choose. On smaller displays, scroll with the wheel or arrow keys.
 
 - **Save to** defaults to Screenshots in your Pictures folder for PNG files and Recordings in your Videos folder for MP4s. Choose Desktop, Documents or Downloads to save both types there.
+- **Clipboard Only** appears under **Save to** in screenshot modes. It copies screenshots without creating files, including when you use the quick shortcuts. Framecut remembers this choice and keeps saving recordings to the selected folder. Choose a folder in screenshot mode to resume saving PNGs.
 - **Timer** starts a capture immediately or after 5 or 10 seconds. Click the countdown or press Escape to cancel. Quick capture shortcuts always run immediately.
 - **Show Floating Thumbnail** controls the preview after a successful capture. Turn off **Remember Last Selection** to start each time with a fresh area selection.
 - **Audio Input** appears in recording modes. Choose None, Microphone (default input) or System Audio (default output monitor). Press **A** to open these choices directly. Audio starts off unless you enable **Remember Audio Source**.
-- **Capture** lets you set **Show Mouse Pointer** separately for screenshots and recordings. By default, only recordings include the pointer. Screenshot modes also offer **Copy to Clipboard**.
-- **Show Mouse Clicks** adds a brief ring at each mouse press, both on screen and in the saved recording. It works with the pointer hidden. Clicks outside the capture area and on the recording pill are excluded. The setting is off by default and Framecut remembers your choice.
+- **Capture** lets you set **Show Mouse Pointer** separately for screenshots and recordings. By default, only recordings include the pointer. When saving screenshots to a folder, use **Copy to Clipboard** to choose whether to copy them too.
+- In any recording mode, enable **Options → Capture → Show Mouse Clicks** to add a brief ring at each mouse press, both on screen and in the saved recording. It works with the pointer hidden. Clicks outside the capture area and on the recording pill are excluded. The setting is off by default and Framecut remembers your choice.
 
 The recording timer starts with the first video frame. Drag the recording pill to move it or click it to stop and save.
 
 On Debian 13 with KWin 6.3, the timer stays outside the recorded area. If the recording covers every display, the timer hides. Press **Alt+Shift+5** or **Escape** to stop and save. KWin 6.3 records windows without their title bars and may include a software cursor in screen recordings even with **Show Mouse Pointer** turned off.
 
-Each capture gets a unique name and user-only file permissions. By default a PNG is also copied to the Wayland clipboard through `wl-copy`. If copying fails, the preview says “Saved only”. Videos are file-only.
+Saved captures get unique names and user-only file permissions. By default Framecut also copies each PNG to the Wayland clipboard through `wl-copy`. If copying fails, the preview says “Saved only”. In **Clipboard Only** mode a failed copy shows an error and leaves no file. Clipboard managers may keep a history of copied images. Videos are file-only.
 
 Notifications stay visible while the pointer is over them and close six seconds after it leaves. Click a recording preview to play the video, or **Show in folder** to select the saved MP4 in your file manager. Right-click a notification to dismiss it.
 
-Click a screenshot thumbnail to annotate. In Overview, editing waits until you leave Overview yourself. Use the toolbar or press 1 through 6 with the canvas focused to select pen, arrow, box, highlight, opaque cover or text. The editor supports color, line width, undo and redo. Ctrl+S saves a separate flattened PNG and copies it. The original remains on disk and may remain in clipboard history. Close the editor to discard unsaved changes.
+Click a saved screenshot thumbnail to annotate. Clipboard-only previews show **Done** to dismiss the thumbnail. In Overview, editing waits until you leave Overview yourself. Use the toolbar or press 1 through 6 with the canvas focused to select pen, arrow, box, highlight, opaque cover or text. The editor supports color, line width, undo and redo. Ctrl+S saves a separate flattened PNG and copies it. The original remains on disk and may remain in clipboard history. Close the editor to discard unsaved changes.
 
 ## Build and test
 

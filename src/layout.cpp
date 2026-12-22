@@ -60,6 +60,8 @@ void Overlay::openMenu(Control id)
         add(SaveDesktop, "Desktop");
         add(SaveDocuments, "Documents");
         add(SaveDownloads, "Downloads");
+        if (!video())
+            add(SaveClipboard, "Clipboard Only");
         add(TimerOff, "None", "Timer");
         add(Timer5, "5 Seconds");
         add(Timer10, "10 Seconds");
@@ -73,9 +75,11 @@ void Overlay::openMenu(Control id)
     }
     if (menu == OptionsMenu) {
         toggle(video() ? VideoCursor : ShotCursor, "Capture");
-        if (video())
+        if (video()) {
             toggle(ShowClicks);
-        toggle(video() ? RememberAudio : CopyShots);
+            toggle(RememberAudio);
+        } else if (!clipboardOnly)
+            toggle(CopyShots);
     }
     const QRect bar = control(Background);
     const int available = (top ? host.bottom() - bar.bottom() : bar.top() - host.top()) - 14;
@@ -111,8 +115,8 @@ int Overlay::itemAt(int id) const
 
 bool Overlay::checked(Control id) const
 {
-    if (id >= SaveDefault && id <= SaveDownloads)
-        return saveTo == id - SaveDefault;
+    if (id >= SaveDefault && id <= SaveClipboard)
+        return clipboardShot() ? id == SaveClipboard : saveTo == id - SaveDefault;
     if (id >= TimerOff && id <= Timer10)
         return delay == 5 * (id - TimerOff);
     if (id >= AudioOff && id <= SystemAudio)

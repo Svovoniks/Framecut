@@ -338,16 +338,20 @@ class Framecut : public ScreenEffect
         auto reply = QJsonDocument::fromJson(result.trimmed().split('\n').last()).object();
         result.clear();
         const auto path = reply["path"].toString();
-        if (!ok || path.isEmpty()) {
+        const auto copied = reply.value("copied");
+        if (!ok || (ui.clipboardShot() ? !copied.toBool() : path.isEmpty())) {
             qWarning() << "Framecut:" << job.errorString() << job.readAllStandardError().right(500);
-            notice(video ? "Recording failed · see KWin log" : "Capture failed · see KWin log");
+            notice(video                ? "Recording failed · see KWin log"
+                   : ui.clipboardShot() ? "Capture failed · nothing copied"
+                                        : "Capture failed · see KWin log");
         } else if (ui.enabled(ShowThumbnail)) {
             auto thumb =
                 QImage::fromData(QByteArray::fromBase64(reply["preview"].toString().toLatin1()), "PNG");
             if (video)
                 notice("Recording saved", thumb, path, true);
+            else if (ui.clipboardShot())
+                notice("Copied to clipboard", thumb);
             else {
-                const auto copied = reply.value("copied");
                 const auto status = copied.isUndefined() ? "Saved"
                                     : copied.toBool()    ? "Saved and copied"
                                                          : "Saved only";
@@ -440,7 +444,9 @@ class Framecut : public ScreenEffect
                 }
             }
         }
-        if (!video && !ui.enabled(CopyShots))
+        if (ui.clipboardShot())
+            args << "--clipboard-only";
+        else if (!video && !ui.enabled(CopyShots))
             args << "--no-copy";
         if (!video && ui.enabled(ShotCursor))
             args << "--show-cursor";
@@ -554,9 +560,16 @@ class Framecut : public ScreenEffect
         if (index < 0 || index >= ui.items.size())
             return;
         const auto id = ui.items.at(index).id;
-        if (id >= SaveDefault && id <= SaveDownloads) {
-            ui.saveTo = id - SaveDefault;
-            settings.setValue("SaveTo", ui.saveTo);
+        if (id >= SaveDefault && id <= SaveClipboard) {
+            // Clipboard Only overrides the folder for screenshots, never for recordings.
+            if (!ui.video()) {
+                ui.clipboardOnly = id == SaveClipboard;
+                settings.setValue("ClipboardOnly", ui.clipboardOnly);
+            }
+            if (id != SaveClipboard) {
+                ui.saveTo = id - SaveDefault;
+                settings.setValue("SaveTo", ui.saveTo);
+            }
             setMenu(None);
         } else if (id >= TimerOff && id <= Timer10) {
             ui.delay = (id - TimerOff) * 5;
@@ -922,6 +935,7 @@ class Framecut : public ScreenEffect
     {
         for (auto &option : ui.options)
             option.enabled = settings.value(option.key, option.enabled).toBool();
+        ui.clipboardOnly = settings.value("ClipboardOnly", false).toBool();
         const int folder = settings.value("SaveTo").toInt();
         if (folder >= 0 && folder <= SaveDownloads - SaveDefault)
             ui.saveTo = folder;

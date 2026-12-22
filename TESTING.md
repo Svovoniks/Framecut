@@ -22,6 +22,8 @@ GitHub rebuilds the tag, checks each DEB's package version against its filename 
 
 [The current selector](assets/options-menu.png) groups choices by capture mode. `tests/nested options` checks the save folder, menu checkmarks, hiding previews, disabling selection memory, countdown cancellation with Escape and a click, delayed capture, immediate shortcuts and keyboard scrolling at 600 × 400 logical pixels. The cursor scenarios use Breeze when Capitaine is unavailable and check the active theme against the configured theme.
 
+`tests/nested clipboard` checks **Clipboard Only** after reloading the effect. It reads PNGs from the Wayland clipboard for toolbar, region, window and desktop captures and checks that Framecut creates no screenshot directory or file. It also checks failure with previews disabled, changing the recording folder and restoring the previous file-only preference.
+
 `tests/nested record-clicks` checks the **Show Mouse Clicks** toggle before and after an effect reload. With the pointer hidden, it checks the live display and decodes three MP4s to verify that click rings appear and fade at the correct positions for an area and a scaled display. It also checks that disabling the option or clicking outside the area leaves no mark.
 
 `tests/nested record-window` records a single Qt client on the desktop and from Overview. It moves, resizes and covers the window, then decodes both videos to check the original frame size, aspect ratio, click positions, audio and isolation from other windows. It checks automatic saving when the selected window closes.

@@ -50,6 +50,7 @@ test: test-build build/layout-test $(if $(wildcard build/previous/framecut.so),,
 	tests/nested cursor165 --width 1980 --height 1320
 	tests/nested interaction
 	tests/nested options
+	tests/nested clipboard
 	tests/nested remember
 	tests/nested suite
 	tests/nested record

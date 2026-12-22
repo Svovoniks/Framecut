@@ -6,7 +6,7 @@ if [[ "${FRAMECUT_TEST:-}" != isolated ]]; then
     if [[ "${1:-}" == --installed ]]; then
         shift
         case "${1:-probe}" in
-            probe|suite|native|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings) ;;
+            probe|suite|native|clipboard|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings) ;;
             *) echo "Use a capture scenario for --installed." >&2; exit 1 ;;
         esac
         installed="$HOME/.local/lib/framecut"
@@ -58,7 +58,7 @@ if [[ "${1:-}" = cursor* || "${1:-}" = native* || "${1:-}" = demo ]]; then
     if [[ ! -e /usr/share/icons/$theme/cursors/left_ptr ]]; then theme=breeze_cursors; fi
     kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$theme"
 fi
-if [[ "${1:-}" = recovery ]]; then
+if [[ "${1:-}" = recovery || "${1:-}" = clipboard ]]; then
     mkdir "$HOME/disabled-clipboard"
     printf '#!/bin/sh\nexit 1\n' > "$HOME/disabled-clipboard/wl-copy"
     chmod 755 "$HOME/disabled-clipboard/wl-copy"
