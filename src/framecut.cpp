@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -29,6 +30,9 @@
 #include <QStyleHints>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
+#include <linux/input-event-codes.h>
+#include <optional>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -111,6 +115,25 @@ QProcessEnvironment environment(int saveTo)
 
 class Framecut : public ScreenEffect
 {
+    // Only KWin's global shortcut filter should see the US spelling of a
+    // number-row default. If it declines the event (e.g. shortcut inhibition),
+    // restore the layout's key before forwarding to effects and clients.
+    struct RestoreKey final : InputEventFilter {
+        RestoreKey() : InputEventFilter(InputFilterOrder::Effects) {}
+        std::optional<QKeyCombination> original;
+        QHash<quint32, QKeyCombination> held;
+        bool keyboardKey(KeyboardKeyEvent *e) override
+        {
+            if (original) {
+                if (e->state == KeyboardKeyState::Pressed)
+                    held.remove(e->nativeScanCode);
+                e->key = original->key();
+                e->modifiersRelevantForGlobalShortcuts = original->keyboardModifiers();
+            }
+            return false;
+        }
+    } restoreKey;
+
     // Effect already has void pointerMotion() etc. The separate filter lets Overview
     // retain its own grabs and full-screen effect identity throughout the operation.
     struct Filter final : InputEventFilter {
@@ -156,6 +179,8 @@ class Framecut : public ScreenEffect
         }
         bool keyboardKey(KeyboardKeyEvent *e) override
         {
+            if (owner.translateShortcut(e))
+                return false;
             if (e->state == KeyboardKeyState::Released)
                 return keys.remove(e->nativeScanCode);
             if (e->state == KeyboardKeyState::Repeated)
@@ -168,7 +193,12 @@ class Framecut : public ScreenEffect
         }
     } filter{*this};
     enum class Command { Desktop, Region, Controls };
-    QList<QAction *> shortcuts;
+    struct Shortcut {
+        QAction *action;
+        quint32 scanCode;
+        QKeyCombination numberRow;
+    };
+    QList<Shortcut> shortcuts;
     Overlay ui;
     QUuid windowId;
     QTimer dismiss, elapsed, hover, countdown;
@@ -624,7 +654,8 @@ class Framecut : public ScreenEffect
         else
             settings.remove("Audio");
     }
-    void addShortcut(const QString &id, const QString &label, Command command, Qt::Key symbol, Qt::Key function)
+    void addShortcut(const QString &id, const QString &label, Command command, quint32 scanCode, Qt::Key symbol,
+                     Qt::Key function)
     {
         auto action = new QAction(label, this);
         action->setObjectName(id);
@@ -634,7 +665,8 @@ class Framecut : public ScreenEffect
         connect(action, &QAction::triggered, this, [this, command] { begin(command); });
         // KWin and the KDE shortcut recorder consume Shift when it produces a
         // symbol. On the US layout Alt+Shift+5 is stored and matched as Alt+%.
-        const QList<QKeySequence> defaults{Qt::ALT | symbol, Qt::META | Qt::SHIFT | function};
+        const auto numberRow = Qt::ALT | symbol;
+        const QList<QKeySequence> defaults{numberRow, Qt::META | Qt::SHIFT | function};
         // Keep both defaults visible in Settings, but avoid enabling a key
         // already claimed by another component on first registration.
         QList<QKeySequence> available;
@@ -646,7 +678,51 @@ class Framecut : public ScreenEffect
         auto accel = KGlobalAccel::self();
         if (!accel->setDefaultShortcut(action, defaults) || !accel->setShortcut(action, available))
             qWarning() << "Framecut: could not register shortcut" << id;
-        shortcuts.append(action);
+        shortcuts.append({action, scanCode, numberRow});
+    }
+    std::optional<QKeyCombination> numberRowShortcut(quint32 scanCode, QKeyCombination key) const
+    {
+        const auto accel = KGlobalAccel::self();
+        for (const auto &target : shortcuts) {
+            if (target.scanCode != scanCode || target.numberRow == key ||
+                !accel->shortcut(target.action).contains(target.numberRow))
+                continue;
+            // An explicit binding for the local symbol wins. Another Framecut
+            // default can occupy it too (Shift+4 is % on Russian Macintosh).
+            const bool otherDefault = std::any_of(shortcuts.cbegin(), shortcuts.cend(), [&](const auto &s) {
+                return s.numberRow == key && accel->shortcut(s.action).contains(key);
+            });
+            if (otherDefault || KGlobalAccel::isGlobalShortcutAvailable(key))
+                return target.numberRow;
+        }
+        return std::nullopt;
+    }
+    bool translateShortcut(KeyboardKeyEvent *e)
+    {
+        restoreKey.original.reset();
+        const auto code = e->nativeScanCode;
+        if (code < KEY_3 || code > KEY_5 || locked || effects->isScreenLocked())
+            return false;
+        // Resolve conflicts once per press. Keep the same key through repeats
+        // and release even if the layout or modifiers change in the meantime.
+        const QKeyCombination key(e->modifiersRelevantForGlobalShortcuts, e->key);
+        auto &held = restoreKey.held;
+        if (e->state == KeyboardKeyState::Pressed) {
+            held.remove(code);
+            if (e->modifiers != (Qt::AltModifier | Qt::ShiftModifier))
+                return false;
+            if (auto target = numberRowShortcut(code, key))
+                held.insert(code, *target);
+        }
+        const auto it = held.constFind(code);
+        if (it == held.cend())
+            return false;
+        restoreKey.original = key;
+        e->key = it->key();
+        e->modifiersRelevantForGlobalShortcuts = it->keyboardModifiers();
+        if (e->state == KeyboardKeyState::Released)
+            held.remove(code);
+        return true;
     }
     void begin(Command command)
     {
@@ -705,8 +781,8 @@ class Framecut : public ScreenEffect
             // Our modal selection filter runs before KWin's global shortcuts.
             // Let KDE dispatch the user's current bindings even in this mode.
             const QKeySequence key(e->modifiersRelevantForGlobalShortcuts | e->key);
-            for (const auto *action : std::as_const(shortcuts)) {
-                if (KGlobalAccel::self()->shortcut(action).contains(key))
+            for (const auto &shortcut : std::as_const(shortcuts)) {
+                if (KGlobalAccel::self()->shortcut(shortcut.action).contains(key))
                     return false;
             }
         }
@@ -1040,12 +1116,14 @@ class Framecut : public ScreenEffect
                 QTimer::singleShot(0, this, &Framecut::edit);
             }
         });
-        addShortcut("FramecutFullScreen", "Capture Entire Desktop", Command::Desktop, Qt::Key_NumberSign,
+        addShortcut("FramecutFullScreen", "Capture Entire Desktop", Command::Desktop, KEY_3, Qt::Key_NumberSign,
                     Qt::Key_F9);
-        addShortcut("FramecutRegion", "Capture Region or Window", Command::Region, Qt::Key_Dollar, Qt::Key_F10);
-        addShortcut("FramecutControls", "Show Controls or Stop Recording", Command::Controls, Qt::Key_Percent,
-                    Qt::Key_F11);
+        addShortcut("FramecutRegion", "Capture Region or Window", Command::Region, KEY_4, Qt::Key_Dollar,
+                    Qt::Key_F10);
+        addShortcut("FramecutControls", "Show Controls or Stop Recording", Command::Controls, KEY_5,
+                    Qt::Key_Percent, Qt::Key_F11);
         input()->installInputEventFilter(&filter);
+        input()->installInputEventFilter(&restoreKey);
     }
     ~Framecut() override
     {

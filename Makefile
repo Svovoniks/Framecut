@@ -45,6 +45,7 @@ test: test-build build/layout-test $(if $(wildcard build/previous/framecut.so),,
 	build/layout-test
 	tests/nested settings
 	tests/nested conflict
+	tests/nested shortcuts
 	tests/nested cursor
 	tests/nested cursor125 --width 1500 --height 1000
 	tests/nested cursor165 --width 1980 --height 1320

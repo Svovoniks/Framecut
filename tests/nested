@@ -6,7 +6,7 @@ if [[ "${FRAMECUT_TEST:-}" != isolated ]]; then
     if [[ "${1:-}" == --installed ]]; then
         shift
         case "${1:-probe}" in
-            probe|suite|native|clipboard|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings) ;;
+            probe|suite|native|clipboard|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings|shortcuts) ;;
             *) echo "Use a capture scenario for --installed." >&2; exit 1 ;;
         esac
         installed="$HOME/.local/lib/framecut"
@@ -42,9 +42,12 @@ export PATH="$PWD/build:$PATH"
 if [[ "${1:-}" == suite ]] && ! command -v wl-paste >/dev/null; then echo "Run tests/clipboard-tools once to fetch local test tools." >&2; exit 1; fi
 trap 'jobs -pr | xargs -r kill 2>/dev/null || true; wait || true' EXIT
 if [[ "${1:-}" != reopen && "${1:-}" != reloadkeys ]]; then ./setup install > "$HOME/setup.log" 2>&1; fi
+if [[ "${1:-}" = shortcuts || "${1:-}" = conflict || "${1:-}" = settings ]]; then
+    printf '[Layout]\nUse=true\nLayoutList=us,ru,fr,ru\nVariantList=,,,mac\n' > "$HOME/.config/kxkbrc"
+fi
 if [[ "${1:-}" = conflict ]]; then
-    # Existing shortcut from another component, before Framecut's first load.
-    printf '[kwin]\nOverview=Alt+%%,Meta+W,Toggle Overview\n' > "$HOME/.config/kglobalshortcutsrc"
+    # Overview owns both the US Controls default and the Russian Shift+4 symbol.
+    printf '[kwin]\nOverview=Alt+%%\\tAlt+;,Meta+W,Toggle Overview\n' > "$HOME/.config/kglobalshortcutsrc"
 fi
 release=$(python3 -c 'import json;print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
 if [[ "${1:-}" = upgrade* && -e build/previous/framecut.so ]]; then
@@ -122,6 +125,10 @@ visible() { [[ "$(drv hidden)" = false ]] || { echo "unexpected hidden cursor" >
 hidden() { [[ "$(drv hidden)" = true ]] || { echo "native cursor still visible" >&2; return 1; }; }
 key() { drv key "$1" true; drv key "$1" false; }
 shortcut() { drv key 56 true; drv key 42 true; key "$(($1+1))"; drv key 42 false; drv key 56 false; }
+keyboard_layout() {
+    [[ "$(qdbus6 org.kde.keyboard /Layouts org.kde.KeyboardLayouts.setLayout "$1")" = true ]]
+    [[ "$(qdbus6 org.kde.keyboard /Layouts org.kde.KeyboardLayouts.getLayout)" = "$1" ]]
+}
 overview() { qdbus6 org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview; sleep .7; }
 click() { drv move "$1" "$2"; drv button true; drv button false; }
 drag() { drv move "$1" "$2"; drv button true; drv move "$3" "$4"; drv button false; }
@@ -148,7 +155,7 @@ client=()
 if [[ "${1:-}" = demo ]]; then client+=(--clock); fi
 build/pulse "${client[@]}" >"$HOME/pulse.log" 2>&1 &
 # A cold guest can take several seconds to map the first Wayland surface.
-if [[ "${1:-probe}" == probe || "${1:-}" == install ]]; then wait_state desktop 1; fi
+if [[ "${1:-probe}" == probe || "${1:-}" == shortcuts || "${1:-}" == install ]]; then wait_state desktop 1; fi
 sleep .6
 drv arrow | tee "$HOME/arrow.info"
 source "tests/${1:-probe}.sh"

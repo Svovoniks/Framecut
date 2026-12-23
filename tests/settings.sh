@@ -33,6 +33,9 @@ sleep 1
 snap applied
 check_custom
 close_settings
+keyboard_layout 2
+old_shortcuts_inactive
+keyboard_layout 0
 old_shortcuts_inactive
 drv move 600 400
 shortcut 6

@@ -38,6 +38,8 @@ The archive needs the Plasma desktop, KPipeWire, Python 3 and Qt 6 tools includi
 
 Press **Alt+Shift+5** to open the controls, **Alt+Shift+4** for a region or **Alt+Shift+3** for the whole desktop. Change shortcuts in **System Settings → Keyboard → Shortcuts → Framecut**. There is no launcher entry. The optional keyd commands are specific to the original development machine. Skip them on a normal installation.
 
+The default shortcuts follow the physical number row across keyboard layouts. KDE lists them as `Alt+%`, `Alt+$` and `Alt+#` respectively. If another action already uses the symbol produced by your layout, it keeps that shortcut.
+
 To copy screenshots without saving files, choose a screenshot mode and select **Options → Save to → Clipboard Only**. This also applies to quick captures. Choose a folder again to save screenshots. If copying fails in clipboard-only mode, Framecut shows an error and leaves no file.
 
 Click the floating screenshot thumbnail to annotate it. In **Clipboard Only** mode, click **Copy** or press **Ctrl+C** or **Ctrl+S** to put your edits on the clipboard without saving a file. If the thumbnail is hidden, turn on **Options → Show Floating Thumbnail** before the next capture.

@@ -34,7 +34,7 @@ cp -r "$root/build/test-plugins" "$root/build/pulse" build/
 for tool in wl-copy wl-paste; do
     if [[ -x "$root/build/$tool" ]]; then cp "$root/build/$tool" build/; fi
 done
-for test in probe install; do
+for test in probe shortcuts install; do
     if ! tests/nested "$test"; then
         for log in build/run-*/{setup,kwin,pulse}.log; do
             if [[ -f "$log" ]]; then

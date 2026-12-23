@@ -30,15 +30,15 @@ The effect runs inside the compositor. If your version is missing, [build locall
 2. Expand the action you want. Uncheck any default you want to replace. Under **Custom shortcuts**, click **Add…** and press the new keys.
 3. Click **Apply**. To disable an action completely, uncheck both defaults and remove its custom keys. To restore it, check the desired defaults again and apply.
 
-On the US keyboard layout, KDE displays the character produced by Shift and a digit. Each number-row binding and its function-key alternative can be changed independently.
+The three defaults follow the physical **3, 4 and 5 keys on the number row** when you switch keyboard layouts. KDE lists them using the shifted US symbols. For example, leave `Alt+$` checked to use Alt+Shift+4 in both English and Russian. Unchecking it turns off that physical shortcut across layouts. The function-key alternatives and any custom shortcuts remain independent.
 
-| Action in [KDE Shortcuts](evidence/shortcuts.png) | Keys on this keyboard | Shown in KDE | Alternative |
+| Action in [KDE Shortcuts](evidence/shortcuts.png) | Physical keys | Shown in KDE | Alternative |
 | --- | --- | --- | --- |
 | Capture Entire Desktop | Alt+Shift+3 | `Alt+#` | Meta+Shift+F9 |
 | Capture Region or Window | Alt+Shift+4 | `Alt+$` | Meta+Shift+F10 |
 | Show Controls or Stop Recording | Alt+Shift+5 | `Alt+%` | Meta+Shift+F11 |
 
-If another action already owns a default, Framecut leaves it unchecked on first registration. On this laptop, the function row can send a screenshot key to Spectacle. Use the number row or a custom shortcut that KDE records correctly. Existing keyd application rules may translate other combinations before KDE receives them.
+If another action already owns a default, Framecut leaves it unchecked on first registration. An existing KDE shortcut for the symbol produced by the active layout also takes priority. For example, if you assigned `Alt+;` to another action, that action keeps Alt+Shift+4 on the standard Russian layout. Keyboard remappers can change the keys before they reach KDE.
 
 ## Using Framecut
 
@@ -175,7 +175,7 @@ Run `./setup remove` from this workspace once the session is available again. If
 
 ## Implementation
 
-- `src/framecut.cpp` registers three QActions with KGlobalAccel under the Framecut component. KDE handles shortcut matching and persistence. The selection filter passes current bindings through to KDE while it handles local controls such as Escape and Space. It stays at KWin's WindowSelector priority for pointer and keyboard input over Overview. The effect never takes over the active full-screen effect or toggles Overview.
+- `src/framecut.cpp` registers three QActions with KGlobalAccel under the Framecut component. For enabled number-row defaults the selection filter maps physical key codes to the corresponding KDE shortcuts. If KDE declines the shortcut, Framecut restores the original key before forwarding the event to effects and clients. The selection filter handles local controls such as Escape and Space at KWin's WindowSelector priority. The effect never takes over the active full-screen effect or toggles Overview.
 - `src/layout.cpp` owns output-relative hit boxes, placement and cursor shapes. `src/overlay.cpp` draws translucent dimming, borders and small Qt-painted tiles after KWin paints the live scene. The native cursor is suppressed during selection and over passive controls. Framecut paints the themed sprite with its hotspot last and restores the native cursor on exit, timeout and unload. It skips offscreen capture views. The selector creates no client window. It blurs the areas under the bar and menu on the GPU and discards those textures after each frame.
 - `src/shot.cpp` uses KWin ScreenShot2 after confirmation. Whole displays use CaptureScreen, regions and multi-display workspaces use CaptureArea, and window picks use CaptureWindow by UUID. Overview hit testing reads the transformed Qt Quick thumbnail geometry.
 - `src/record.cpp` requests an output, a window by UUID or a logical region through KDE's private Wayland screencast protocol. KPipeWire consumes the stream by object serial, or by node ID on 6.6. FFmpeg encodes H.264 with libx264 when available and falls back to MPEG-4 Part 2. Both use an MP4 container with optional AAC audio. The input queue is bounded and the last frame can be repeated while content is static. The helper finalizes the MP4 on stop and returns a thumbnail from the last available frame. An interrupted encode may leave a `.part.mp4` file.

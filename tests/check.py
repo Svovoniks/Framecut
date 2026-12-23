@@ -15,6 +15,8 @@ movies = sorted((root / "Videos/Recordings").glob("*.mp4"))
 log = (root / "kwin.log").read_text()
 changes = re.findall(r'Full-screen effect changed "([^ ]+)', log)
 expected = [] if scenario in ("markup", "options", "record-clicks") else ["KWin::OverviewEffect"]
+if scenario == "conflict":
+    expected += ["desktop", "KWin::OverviewEffect"]
 if scenario in ("suite", "record", "record-window", "window", "outputs", "clipboard"):
     expected.append("desktop")
 assert changes == expected, changes
@@ -150,6 +152,11 @@ elif scenario == "reloadkeys":
 elif scenario == "conflict":
     assert sizes == ["1200x800"] and not movies, (sizes, movies)
     print("Verified preservation of an existing KDE shortcut, alternative binding and held-key capture")
+elif scenario == "shortcuts":
+    assert sizes == ["400x260"] * 4 + ["1200x800"] and not movies, (sizes, movies)
+    for layout in range(4):
+        check_action(f"panel{layout}")
+    print("Verified number-row shortcuts on US, Russian, French and Russian Macintosh layouts")
 elif scenario.startswith("cursor"):
     scale = {"cursor":1,"cursor125":1.25,"cursor165":1.65}[scenario]
     expected_theme = run("kreadconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme").decode().strip()
