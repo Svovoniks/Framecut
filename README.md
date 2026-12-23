@@ -86,7 +86,12 @@ Saved captures get unique names and user-only file permissions. By default Frame
 
 Notifications stay visible while the pointer is over them and close six seconds after it leaves. Click a recording preview to play the video, or **Show in folder** to select the saved MP4 in your file manager. Right-click a notification to dismiss it.
 
-Click a saved screenshot thumbnail to annotate. Clipboard-only previews show **Done** to dismiss the thumbnail. In Overview, editing waits until you leave Overview yourself. Use the toolbar or press 1 through 6 with the canvas focused to select pen, arrow, box, highlight, opaque cover or text. The editor supports color, line width, undo and redo. Ctrl+S saves a separate flattened PNG and copies it. The original remains on disk and may remain in clipboard history. Close the editor to discard unsaved changes.
+Click anywhere on a screenshot notification, including **Edit**, to annotate the full-resolution capture. In Overview, the editor opens when you leave Overview. Use the toolbar or press 1 through 6 with the canvas focused to select pen, arrow, box, highlight, opaque cover or text. The editor supports color, line width, undo and redo.
+
+- In **Clipboard Only** mode, the preview keeps the original screenshot in memory even if you copy something else. Click **Copy** or press **Ctrl+C** or **Ctrl+S** to put your edits on the clipboard. Framecut creates no screenshot or annotation file.
+- For a saved screenshot, click **Save copy** or press **Ctrl+S** to save and copy a separate flattened PNG. The original stays on disk.
+
+Close the editor to discard changes you haven't copied or saved.
 
 ## Build and test
 

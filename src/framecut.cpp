@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <main.h>
 #include <scene/scene.h>
+#include <utils/filedescriptor.h>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -28,6 +29,8 @@
 #include <QStyleHints>
 #include <QTimer>
 #include <QUrl>
+#include <sys/mman.h>
+#include <unistd.h>
 
 using namespace KWin;
 namespace
@@ -36,6 +39,20 @@ QString helper()
 {
     return QDir::homePath() + "/.local/lib/framecut/framecut";
 }
+// Pass an anonymous PNG only to the capture helper and its editor. KWin never
+// needs to read or decode the full-resolution image.
+void sharePng(QProcess &process, int fd)
+{
+    process.setChildProcessModifier([fd] {
+        if (dup2(fd, STDIN_FILENO) < 0)
+            _exit(1);
+    });
+}
+struct Capture {
+    QString path;
+    FileDescriptor png;
+    bool isEmpty() const { return path.isEmpty() && !png.isValid(); }
+};
 struct Target {
     QRect box;
     QUuid id;
@@ -158,7 +175,8 @@ class Framecut : public ScreenEffect
     QElapsedTimer started;
     ShapeCursorSource pointerShape;
     QProcess job;
-    QString lastFile, pendingEdit;
+    FileDescriptor capturePng;
+    Capture lastCapture, pendingEdit;
     int hinted = None;
     bool busy = false;
     QPoint anchor;
@@ -258,19 +276,19 @@ class Framecut : public ScreenEffect
         ui.preview = {};
         ui.message = {};
         ui.status.clear();
-        lastFile.clear();
+        lastCapture = {};
         ui.pressed = None;
         cursor();
         repaint();
     }
     void abort()
     {
-        pendingEdit.clear();
+        pendingEdit = {};
         clear();
         if (ui.recording)
             stop();
     }
-    void notice(QString msg, QImage image = {}, QString file = {}, bool video = false)
+    void notice(QString msg, QImage image = {}, Capture capture = {}, bool video = false)
     {
         if (locked || effects->isScreenLocked())
             return;
@@ -278,7 +296,7 @@ class Framecut : public ScreenEffect
         ui.status = msg;
         ui.preview = image;
         ui.videoNotice = video;
-        lastFile = file;
+        lastCapture = std::move(capture);
         cursor();
         dismiss.stop();
         updateNoticeTimeout();
@@ -307,9 +325,14 @@ class Framecut : public ScreenEffect
         QProcess editor;
         editor.setProcessEnvironment(environment(ui.saveTo));
         editor.setProgram(helper());
-        editor.setArguments({"edit", pendingEdit});
-        pendingEdit.clear();
-        if (!editor.startDetached())
+        if (pendingEdit.png.isValid()) {
+            sharePng(editor, pendingEdit.png.get());
+            editor.setArguments({"edit", "--clipboard-only"});
+        } else
+            editor.setArguments({"edit", pendingEdit.path});
+        const bool opened = editor.startDetached();
+        pendingEdit = {};
+        if (!opened)
             notice("Could not open editor");
     }
     void stop()
@@ -337,26 +360,24 @@ class Framecut : public ScreenEffect
         result += job.readAllStandardOutput();
         auto reply = QJsonDocument::fromJson(result.trimmed().split('\n').last()).object();
         result.clear();
-        const auto path = reply["path"].toString();
+        Capture capture{reply["path"].toString(), std::move(capturePng)};
         const auto copied = reply.value("copied");
-        if (!ok || (ui.clipboardShot() ? !copied.toBool() : path.isEmpty())) {
+        if (!ok || (ui.clipboardShot() ? !copied.toBool() : capture.path.isEmpty())) {
             qWarning() << "Framecut:" << job.errorString() << job.readAllStandardError().right(500);
             notice(video                ? "Recording failed · see KWin log"
                    : ui.clipboardShot() ? "Capture failed · nothing copied"
                                         : "Capture failed · see KWin log");
+        } else if (ui.enabled(ShowThumbnail) && ui.clipboardShot() && !capture.png.isValid()) {
+            notice("Copied · editor unavailable");
         } else if (ui.enabled(ShowThumbnail)) {
             auto thumb =
                 QImage::fromData(QByteArray::fromBase64(reply["preview"].toString().toLatin1()), "PNG");
-            if (video)
-                notice("Recording saved", thumb, path, true);
-            else if (ui.clipboardShot())
-                notice("Copied to clipboard", thumb);
-            else {
-                const auto status = copied.isUndefined() ? "Saved"
-                                    : copied.toBool()    ? "Saved and copied"
-                                                         : "Saved only";
-                notice(status, thumb, path);
-            }
+            const auto status = video                  ? "Recording saved"
+                                : ui.clipboardShot()   ? "Copied to clipboard"
+                                : copied.isUndefined() ? "Saved"
+                                : copied.toBool()      ? "Saved and copied"
+                                                       : "Saved only";
+            notice(status, thumb, std::move(capture), video);
         }
         repaint();
     }
@@ -510,6 +531,14 @@ class Framecut : public ScreenEffect
         ui.seconds = -1;
         cursor();
         repaint();
+        job.setChildProcessModifier({});
+        if (ui.clipboardShot() && ui.enabled(ShowThumbnail)) {
+            capturePng = FileDescriptor(memfd_create("framecut", MFD_CLOEXEC));
+            if (capturePng.isValid()) {
+                sharePng(job, capturePng.get());
+                job.setArguments(job.arguments() << "--keep-for-edit");
+            }
+        }
         job.start();
     }
     void target()
@@ -633,7 +662,7 @@ class Framecut : public ScreenEffect
         if (input()->qtButtonStates() != Qt::NoButton)
             return;
         clear();
-        pendingEdit.clear();
+        pendingEdit = {};
         ui.pointer = effects->cursorPos().toPoint();
         auto out = effects->screenAt(ui.pointer);
         if (!out)
@@ -830,7 +859,7 @@ class Framecut : public ScreenEffect
                 showClick(pt);
             if (!ui.status.isEmpty() && ui.card().contains(pt)) {
                 if (ui.videoNotice && button == Qt::LeftButton) {
-                    const auto path = lastFile;
+                    const auto path = lastCapture.path;
                     const bool folder = ui.cardAction().contains(pt);
                     clear();
                     if (folder)
@@ -840,7 +869,7 @@ class Framecut : public ScreenEffect
                     return true;
                 }
                 if (button == Qt::LeftButton)
-                    pendingEdit = lastFile;
+                    pendingEdit = std::move(lastCapture);
                 clear();
                 if (!pendingEdit.isEmpty() && effects->activeFullScreenEffect())
                     notice("Editor opens when you leave Overview");

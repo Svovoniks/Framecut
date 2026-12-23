@@ -2,10 +2,12 @@
 #include "files.h"
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
+#include <unistd.h>
 
 QString destination(bool video, bool edited)
 {
@@ -37,18 +39,25 @@ bool savePng(const QImage &image, const QString &path)
     QSaveFile file(path);
     return !path.isEmpty() && file.open(QIODevice::WriteOnly) && image.save(&file, "PNG") && file.commit();
 }
-bool copyPng(const QString &path, const QImage &image)
+bool copyPng(const QString &path, const QImage &image, bool keepForEdit)
 {
     QString exe = QStandardPaths::findExecutable("wl-copy");
     if (exe.isEmpty())
         exe = QDir::homePath() + "/.local/lib/area-shot/wl-copy";
     QProcess copy;
-    if (!path.isEmpty())
+    if (keepForEdit) {
+        // The effect supplied a seekable, anonymous file on stdin. Encode once
+        // and let wl-copy read those same bytes, leaving the PNG available to edit.
+        QFile png;
+        if (!png.open(STDIN_FILENO, QIODevice::ReadWrite) || !image.save(&png, "PNG") || !png.seek(0))
+            return false;
+        copy.setInputChannelMode(QProcess::ForwardedInputChannel);
+    } else if (!path.isEmpty())
         copy.setStandardInputFile(path);
     copy.setStandardOutputFile(QProcess::nullDevice());
     copy.setStandardErrorFile(QProcess::nullDevice());
     copy.start(exe, {"--type", "image/png"});
-    if (path.isEmpty()) {
+    if (path.isEmpty() && !keepForEdit) {
         // Stream the PNG directly to wl-copy without creating even a temporary screenshot.
         if (!image.save(&copy, "PNG"))
             return false;

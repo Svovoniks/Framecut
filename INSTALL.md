@@ -40,6 +40,8 @@ Press **Alt+Shift+5** to open the controls, **Alt+Shift+4** for a region or **Al
 
 To copy screenshots without saving files, choose a screenshot mode and select **Options → Save to → Clipboard Only**. This also applies to quick captures. Choose a folder again to save screenshots. If copying fails in clipboard-only mode, Framecut shows an error and leaves no file.
 
+Click the floating screenshot thumbnail to annotate it. In **Clipboard Only** mode, click **Copy** or press **Ctrl+C** or **Ctrl+S** to put your edits on the clipboard without saving a file. If the thumbnail is hidden, turn on **Options → Show Floating Thumbnail** before the next capture.
+
 To highlight mouse presses, choose a recording mode and enable **Options → Capture → Show Mouse Clicks**. Recordings use H.264 when FFmpeg has libx264 and MPEG-4 Part 2 otherwise, including on stock Fedora 45. Both save as MP4.
 
 On Debian 13 with KWin 6.3, the timer hides when it cannot fit outside the recorded area. Use **Alt+Shift+5** or **Escape** to stop and save. Window recording captures the client area. Screen recordings may include a software cursor.

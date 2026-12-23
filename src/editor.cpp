@@ -3,6 +3,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QColorDialog>
+#include <QFile>
 #include <QInputDialog>
 #include <QMainWindow>
 #include <QMouseEvent>
@@ -14,11 +15,12 @@
 #include <QStatusBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <unistd.h>
 
 namespace
 {
 enum Tool { Pen, Arrow, Box, Highlight, Cover, Text };
-enum Symbol { Undo = Text + 1, Redo, Swatch, Save };
+enum Symbol { Undo = Text + 1, Redo, Swatch, Save, Copy };
 QIcon toolIcon(int id, QColor color = {})
 {
     QIcon result;
@@ -85,6 +87,10 @@ QIcon toolIcon(int id, QColor color = {})
             p.drawLine(11, 3, 11, 14);
             p.drawPolyline(QPolygonF{{7, 10}, {11, 14}, {15, 10}});
             p.drawPolyline(QPolygonF{{3, 14}, {3, 18}, {19, 18}, {19, 14}});
+            break;
+        case Copy:
+            p.drawRoundedRect(QRectF(8, 8, 11, 12), 2, 2);
+            p.drawPolyline(QPolygonF{{5, 14}, {3, 14}, {3, 3}, {14, 3}, {14, 5}});
             break;
         }
         p.end();
@@ -262,7 +268,17 @@ class Canvas : public QWidget
 } // namespace
 int editShot(const QString &path)
 {
-    QImage image(path);
+    const bool clipboardOnly = path.isEmpty();
+    QImage image;
+    if (clipboardOnly) {
+        // wl-copy has already consumed this descriptor. Rewind the original
+        // capture even if another application has since replaced the clipboard.
+        QFile png;
+        if (!png.open(STDIN_FILENO, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle) || !png.seek(0))
+            return 1;
+        image.load(&png, "PNG");
+    } else
+        image.load(path);
     if (image.isNull())
         return 1;
     QMainWindow window;
@@ -338,7 +354,17 @@ int editShot(const QString &path)
     auto stretch = new QWidget(bar);
     stretch->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     bar->addWidget(stretch);
-    auto save = bar->addAction(toolIcon(Save), "Save copy", QKeySequence::Save, &window, [&] {
+    auto save = bar->addAction(toolIcon(clipboardOnly ? Copy : Save), clipboardOnly ? "Copy" : "Save copy");
+    if (clipboardOnly)
+        save->setShortcuts({QKeySequence::Copy, QKeySequence::Save});
+    else
+        save->setShortcut(QKeySequence::Save);
+    QObject::connect(save, &QAction::triggered, &window, [&] {
+        if (clipboardOnly) {
+            window.statusBar()->showMessage(copyPng({}, canvas->result()) ? "Copied to clipboard"
+                                                                          : "Could not copy to clipboard");
+            return;
+        }
         const auto name = destination(false, true);
         if (!savePng(canvas->result(), name)) {
             window.statusBar()->showMessage("Could not save the image");
@@ -351,9 +377,10 @@ int editShot(const QString &path)
     saveButton->setObjectName("save");
     saveButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     window.statusBar()->showMessage(
-        QString("%1 × %2 px     ·     1–6 choose a tool     ·     Ctrl+S saves and copies a new PNG")
+        QString("%1 × %2 px     ·     1–6 choose a tool     ·     %3")
             .arg(image.width())
-            .arg(image.height()));
+            .arg(image.height())
+            .arg(clipboardOnly ? "Ctrl+C or Ctrl+S copies to clipboard" : "Ctrl+S saves and copies a new PNG"));
     window.resize(QSize(1080, 740).boundedTo(QGuiApplication::primaryScreen()->availableSize() * 0.92));
     window.show();
     canvas->setFocus();

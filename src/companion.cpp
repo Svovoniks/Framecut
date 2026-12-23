@@ -16,7 +16,8 @@ int main(int argc, char **argv)
     if (argc == 3 && QByteArray(argv[1]) == "edit") {
         QApplication app(argc, argv);
         app.setDesktopFileName("org.framecut.Capture");
-        return editShot(app.arguments()[2]);
+        const auto target = app.arguments()[2];
+        return editShot(target == "--clipboard-only" ? QString() : target);
     }
     // KPipeWire 6.6 queries the Qt platform while negotiating video formats.
     QGuiApplication app(argc, argv);
@@ -24,6 +25,7 @@ int main(int argc, char **argv)
     const bool window = a.removeAll("--window");
     const bool copy = !a.removeAll("--no-copy");
     const bool clipboardOnly = a.removeAll("--clipboard-only");
+    const bool keepForEdit = a.removeAll("--keep-for-edit");
     const bool showCursor = a.removeAll("--show-cursor");
     const bool hideCursor = a.removeAll("--hide-cursor");
     if ((a.size() != 7 && a.size() != 8) || (a[1] != "record" && a[1] != "shot"))
@@ -33,7 +35,8 @@ int main(int argc, char **argv)
         return 2;
     const bool video = a[1] == "record";
     const QUuid windowId = window ? QUuid(a.value(7)) : QUuid();
-    if ((window && (!video || windowId.isNull())) || (clipboardOnly && (video || !copy)))
+    if ((window && (!video || windowId.isNull())) || (clipboardOnly && (video || !copy)) ||
+        (keepForEdit && !clipboardOnly))
         return 2;
     const QString path = clipboardOnly ? QString() : destination(video);
     if (!clipboardOnly && path.isEmpty()) {
@@ -60,7 +63,7 @@ int main(int argc, char **argv)
             return 1;
         }
         if (copy) {
-            const bool copied = copyPng(path, image);
+            const bool copied = copyPng(path, image, keepForEdit);
             if (!copied && clipboardOnly) {
                 qWarning() << "Unable to copy screenshot to clipboard";
                 return 1;

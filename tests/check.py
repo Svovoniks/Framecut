@@ -14,8 +14,8 @@ images = sorted((root / "Pictures/Screenshots").glob("Screenshot*.png"))
 movies = sorted((root / "Videos/Recordings").glob("*.mp4"))
 log = (root / "kwin.log").read_text()
 changes = re.findall(r'Full-screen effect changed "([^ ]+)', log)
-expected = [] if scenario in ("markup", "options", "clipboard", "record-clicks") else ["KWin::OverviewEffect"]
-if scenario in ("suite", "record", "record-window", "window", "outputs"):
+expected = [] if scenario in ("markup", "options", "record-clicks") else ["KWin::OverviewEffect"]
+if scenario in ("suite", "record", "record-window", "window", "outputs", "clipboard"):
     expected.append("desktop")
 assert changes == expected, changes
 if scenario == "recovery":
@@ -328,7 +328,13 @@ elif scenario == "clipboard":
     check_marks("recordingMenu", (185,211,237,263), {0})
     check_marks("fileMenu", shot_rows, {0,5,8,9})
     assert pixel("clipboardPreview",954,746)[1] > 150
-    print("Verified clipboard-only screenshots, failure, persistence and return to file-only capture")
+    original, edited, restored = [Image.open(root / (name + ".png")).convert("RGB")
+                                  for name in ("area", "edited", "restored")]
+    assert original.size == edited.size == restored.size
+    assert not ImageChops.difference(original, restored).getbbox()
+    bounds = ImageChops.difference(original, edited).getbbox()
+    assert bounds and 150 < bounds[0] < bounds[2] < 500 and 120 < bounds[1] < bounds[3] < 330, bounds
+    print("Verified clipboard-only capture, editing, undo, Overview, failure and return to file-only capture")
 elif scenario == "interaction":
     assert sizes == ["480x320","480x320","505x290"] and not movies, (sizes,movies)
     assert (root / "unchanged.png").read_bytes() == images[0].read_bytes()

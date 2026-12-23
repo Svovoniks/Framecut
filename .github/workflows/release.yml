@@ -145,9 +145,9 @@ jobs:
           cat > notes.md <<'END'
           **KDE Plasma Wayland · x86-64**
 
-          **Clipboard-only screenshots** are new in this release. Press **Alt+Shift+5**, choose a screenshot mode and select **Options → Save to → Clipboard Only**. Framecut remembers this choice for quick captures too. Choose a folder again to resume saving PNGs.
+          **Edit clipboard-only screenshots.** Click the floating thumbnail or **Edit** to open the original, full-resolution screenshot, even if you’ve copied something else since. Click **Copy** or press **Ctrl+C** or **Ctrl+S** to copy the annotated image without saving a file.
 
-          Recordings still save as MP4 files. To highlight mouse presses in a video, choose a recording mode and enable **Options → Capture → Show Mouse Clicks**.
+          Press **Alt+Shift+5**, choose a screenshot mode and select **Options → Save to → Clipboard Only**. Keep **Show Floating Thumbnail** enabled to edit captures. In KDE Overview, the editor opens when you leave Overview.
 
           Run `kwin_wayland --version` and match **all three numbers** and your distribution to the filename below.
 
