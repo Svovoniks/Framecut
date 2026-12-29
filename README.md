@@ -2,9 +2,9 @@
 
 # Framecut
 
-A screenshot and screen recorder for KDE Plasma 6 on Wayland. The selector, toolbar, preview and recording timer are painted inside KWin, including over live Overview. An ordinary Qt window opens only for explicit editing.
+A screenshot and screen recorder for KDE Plasma 6 on Wayland. The selector, toolbar, preview and recording timer are painted inside KWin, including in Overview. An ordinary Qt window opens only for explicit editing.
 
-[See the selector and Options menu](assets/options-menu.png) · [Watch the live Overview test](evidence/overview-demo.mp4) · [Test results and limits](TESTING.md)
+[See the selector and Options menu](assets/options-menu.png) · [Watch the original Overview demo](evidence/overview-demo.mp4) · [Test results and limits](TESTING.md)
 
 ## Download and install
 
@@ -54,6 +54,10 @@ If another action already owns a default, Framecut leaves it unchecked on first 
 | O in the floating controls | Open Options. Use arrows and Space or Enter to toggle a setting. Escape closes the menu. |
 | Right click | Cancel selection or dismiss a preview. |
 
+**Alt+Shift+4 freezes the desktop when the selector opens.** Drag over the image to capture that moment, even if a video continues playing or a menu disappears underneath. Immediate area and display screenshots in the floating controls use the same frozen frame. Escape or right-click returns to the live desktop.
+
+Window selection stays live so KWin can capture the whole window, including covered parts. Recording modes and timed shots also stay live. Switching back to an immediate area or display screenshot freezes a fresh frame.
+
 Choose a screen, window or area for either a screenshot or a recording. By default, the palette remembers the last of these six modes, even if you press Escape or sign out. The quick shortcuts leave this choice alone. Hover over the buttons for names. Click a display or window directly to capture it. Drag inside an area to move it, drag any edge or corner to resize it, or draw outside to replace it. The area survives mode changes. The readout shows logical pixels while you drag. The palette steps aside while dragging and chooses the opposite edge of the display if it would cover the pointer. The controls stay put as you move toward them.
 
 Release the mouse after drawing, moving or resizing the area to remember it. You can then press Escape without taking a screenshot. Escape during a drag discards the unfinished change. Quick Alt+Shift+4 captures, windows and full displays leave the menu’s area alone.
@@ -82,7 +86,7 @@ The recording timer starts with the first video frame. Drag the recording pill t
 
 On Debian 13 with KWin 6.3, the timer stays outside the recorded area. If the recording covers every display, the timer hides. Press **Alt+Shift+5** or **Escape** to stop and save. KWin 6.3 records windows without their title bars and may include a software cursor in screen recordings even with **Show Mouse Pointer** turned off.
 
-Saved captures get unique names and user-only file permissions. By default Framecut also copies each PNG to the Wayland clipboard through `wl-copy`. If copying fails, the preview says “Saved only”. In **Clipboard Only** mode a failed copy shows an error and leaves no file. Clipboard managers may keep a history of copied images. Videos are file-only.
+Saved captures get unique names and user-only file permissions. By default Framecut also copies each PNG to the Wayland clipboard. If copying fails, the preview says “Saved only”. In **Clipboard Only** mode, a “Copy failed” preview keeps the image in memory even when successful previews are disabled. Click **Edit** while the preview is visible, then press **Ctrl+C** to retry. No file is created. Clipboard managers may keep a history of copied images. Videos are file-only.
 
 Notifications stay visible while the pointer is over them and close six seconds after it leaves. Click a recording preview to play the video, or **Show in folder** to select the saved MP4 in your file manager. Right-click a notification to dismiss it.
 
@@ -105,7 +109,7 @@ make test
 make demo
 ```
 
-The local build needs GCC with C++23, make, Python 3, pkgconf, KWin development headers, Qt 6 base and declarative, KDE Frameworks Config, CoreAddons, GlobalAccel and WindowSystem, libdrm, libepoxy, Wayland with wayland-scanner, PipeWire and KPipeWire. Recording uses FFmpeg with libx264 or its native MPEG-4 Part 2 encoder. Audio needs Pulse support and pipewire-pulse. The clipboard uses a system wl-copy or the existing `~/.local/lib/area-shot/wl-copy` fallback. The test tools are private to the build directory.
+The local build needs GCC with C++23, make, Python 3, pkgconf, KWin development headers, Qt 6 base and declarative, KDE Frameworks Config, CoreAddons, GlobalAccel and WindowSystem, libdrm, libepoxy, Wayland with wayland-scanner, PipeWire and KPipeWire. Recording uses FFmpeg with libx264 or its native MPEG-4 Part 2 encoder. Audio needs Pulse support and pipewire-pulse. On compositors without Wayland data control, Framecut tries the system `wl-copy` or the existing `~/.local/lib/area-shot/wl-copy` fallback. The test tools are private to the build directory.
 
 The tests also use dbus-run-session, qdbus6, kcmshell6 with Plasma’s kcm_keys module, kscreen-doctor, kbuildsycoca6, kwriteconfig6, kreadconfig6, desktop-file-validate, Python 3 with Pillow, the Capitaine or Breeze cursor theme, ImageMagick, ffprobe, WirePlumber, pactl and wl-paste. The optional clipboard-tools script downloads the repository's wl-clipboard package with curl, checks the SHA-256 from the existing pacman database and extracts two executables with bsdtar. It performs no package transaction. `make clean` removes the entire generated build directory, including test homes and downloaded tools.
 
@@ -177,8 +181,9 @@ Run `./setup remove` from this workspace once the session is available again. If
 
 - `src/framecut.cpp` registers three QActions with KGlobalAccel under the Framecut component. For enabled number-row defaults the selection filter maps physical key codes to the corresponding KDE shortcuts. If KDE declines the shortcut, Framecut restores the original key before forwarding the event to effects and clients. The selection filter handles local controls such as Escape and Space at KWin's WindowSelector priority. The effect never takes over the active full-screen effect or toggles Overview.
 - `src/layout.cpp` owns output-relative hit boxes, placement and cursor shapes. `src/overlay.cpp` draws translucent dimming, borders and small Qt-painted tiles after KWin paints the live scene. The native cursor is suppressed during selection and over passive controls. Framecut paints the themed sprite with its hotspot last and restores the native cursor on exit, timeout and unload. It skips offscreen capture views. The selector creates no client window. It blurs the areas under the bar and menu on the GPU and discards those textures after each frame.
-- `src/shot.cpp` uses KWin ScreenShot2 after confirmation. Whole displays use CaptureScreen, regions and multi-display workspaces use CaptureArea, and window picks use CaptureWindow by UUID. Overview hit testing reads the transformed Qt Quick thumbnail geometry.
+- `src/frozen.cpp` copies the first clean display frame into a native-resolution texture per output before painting the selector. On confirmation it reads the selected pixels, joins mixed-scale outputs at the highest intersecting scale and passes the result to the helper in an anonymous file. The helper encodes the PNG outside KWin.
+- `src/shot.cpp` uses KWin ScreenShot2 for desktop shortcuts, timed captures, individual windows and captures where a frozen frame is unavailable. Window picks use CaptureWindow by UUID. Overview hit testing reads the transformed Qt Quick thumbnail geometry.
 - `src/record.cpp` requests an output, a window by UUID or a logical region through KDE's private Wayland screencast protocol. KPipeWire consumes the stream by object serial, or by node ID on 6.6. FFmpeg encodes H.264 with libx264 when available and falls back to MPEG-4 Part 2. Both use an MP4 container with optional AAC audio. The input queue is bounded and the last frame can be repeated while content is static. The helper finalizes the MP4 on stop and returns a thumbnail from the last available frame. An interrupted encode may leave a `.part.mp4` file.
-- `src/editor.cpp` stores marks in image coordinates and renders them at the original resolution. `src/files.cpp` handles PNG saving and clipboard transfer.
+- `src/editor.cpp` stores marks in image coordinates and renders them at the original resolution. `src/files.cpp` saves PNGs. A windowless helper in `src/clipboard.cpp` offers the PNG through Wayland’s `ext-data-control-v1` protocol until another application replaces it. This works without taking keyboard focus.
 
-The project code is GPL-2.0-or-later. The included KDE screencast XML comes from plasma-wayland-protocols 1.23.0-1 under LGPL-2.1-or-later. See `LICENSES/`.
+The project code is GPL-2.0-or-later. The included KDE screencast XML comes from plasma-wayland-protocols 1.23.0-1 under LGPL-2.1-or-later. The clipboard protocol XML comes from wayland-protocols 1.47. See `LICENSES/`.

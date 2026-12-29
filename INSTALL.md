@@ -32,7 +32,7 @@ To uninstall, run `framecut remove` in each account that enabled it. Then run `s
 
 Extract the entire Framecut `.tar.gz` archive. Open a terminal in the extracted folder. Run `./setup check` and then `./setup install` as your desktop user, without sudo. Sign out and back in. Keep the folder for `./setup remove`. To update a loaded installation on the same KWin version, finish captures, close the editor and run `./setup update` from the newer archive.
 
-The archive needs the Plasma desktop, KPipeWire, Python 3 and Qt 6 tools including qdbus6. Install wl-clipboard for copying screenshots, FFmpeg for recording and pipewire-pulse for optional audio.
+The archive needs the Plasma desktop, KPipeWire, Python 3 and Qt 6 tools including qdbus6. Install wl-clipboard for clipboard fallback, FFmpeg for recording and pipewire-pulse for optional audio.
 
 ## Using Framecut
 

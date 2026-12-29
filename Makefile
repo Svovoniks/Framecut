@@ -20,7 +20,7 @@ build/driver.moc: tests/driver.cpp tests/driver.json | build
 	$(MOC) $(CPPFLAGS) $< -o $@
 VERSION = $(shell python3 -c 'import json;print(json.load(open("src/framecut.json"))["KPlugin"]["Version"])')
 build/fixture/framecut.so: VERSION = fixture
-$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/overlay.cpp src/layout.cpp src/overlay.h src/clicks.h src/screeneffect.h src/painttypes.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
+$(PLUGINS)/framecut.so build/fixture/framecut.so: src/framecut.cpp src/frozen.cpp src/frozen.h src/overlay.cpp src/layout.cpp src/overlay.h src/clicks.h src/screeneffect.h src/painttypes.h build/framecut.moc Makefile /usr/include/kwin/config-kwin.h | $(PLUGINS)
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFRAMECUT_VERSION='"$(VERSION)"' -fvisibility=hidden -fvisibility-inlines-hidden -shared -Wl,-z,defs $(filter %.cpp,$^) -o $@ $(LIBS)
 	printf '%s %s\n' "$$(uname -m)" "$(KWIN_VERSION)" > $(@D)/target
@@ -36,8 +36,14 @@ build/cast.h: $(PROTOCOL) | build
 build/cast.o: $(PROTOCOL) | build
 	wayland-scanner private-code $< build/cast.c
 	$(CC) -c -fPIC build/cast.c -o $@
+CLIPBOARD = protocol/ext-data-control-v1.xml
+build/clipboard.h: $(CLIPBOARD) | build
+	wayland-scanner client-header $< $@
+build/clipboard.o: $(CLIPBOARD) | build
+	wayland-scanner private-code $< build/clipboard.c
+	$(CC) -c -fPIC build/clipboard.c -o $@
 APP = Qt6Widgets Qt6DBus libpipewire-0.3 wayland-client
-build/framecut: src/companion.cpp src/files.cpp src/files.h src/editor.cpp src/shot.cpp src/shot.h src/record.cpp src/record.h src/clicks.h build/cast.o build/cast.h | build
+build/framecut: src/companion.cpp src/files.cpp src/files.h src/editor.cpp src/shot.cpp src/shot.h src/record.cpp src/record.h src/clicks.h src/clipboard.cpp build/clipboard.o build/clipboard.h build/cast.o build/cast.h | build
 	$(CXX) $(CXXFLAGS) -Ibuild -I/usr/include/KPipeWire $(filter %.cpp %.o,$^) -o $@ $(shell pkg-config --cflags --libs $(APP)) -lKPipeWire
 
 .PHONY: all test-build test demo clean
@@ -49,6 +55,7 @@ test: test-build build/layout-test $(if $(wildcard build/previous/framecut.so),,
 	tests/nested cursor
 	tests/nested cursor125 --width 1500 --height 1000
 	tests/nested cursor165 --width 1980 --height 1320
+	tests/nested freeze
 	tests/nested interaction
 	tests/nested options
 	tests/nested clipboard

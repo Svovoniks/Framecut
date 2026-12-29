@@ -91,7 +91,7 @@ QRect pad(QRect r, int margin = 22)
     return r.adjusted(-margin, -margin, margin, margin);
 }
 
-// Only small UI tiles are rasterized. The live scene is never copied into a selector.
+// Only small UI tiles are rasterized.
 class Layer
 {
     const KWin::RenderTarget &rt;
@@ -176,7 +176,7 @@ class Layer
         }
         tex->unbind();
     }
-    void render(QRectF r, KWin::GLTexture *tex)
+    void render(QRectF r, KWin::GLTexture *tex, bool nativeSize = false)
     {
         if (!tex)
             return;
@@ -186,7 +186,7 @@ class Layer
         shader.shader()->setUniform(KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix, m);
         tex->setFilter(GL_LINEAR);
         tex->bind();
-        tex->render(target.size());
+        tex->render(nativeSize ? tex->size() : target.size());
         tex->unbind();
     }
     // Only the modal selector repaints the whole output. Downsample its two
@@ -678,7 +678,7 @@ void previewCard(Layer &layer, const Overlay &ui)
             }
             const int y = action.y() + action.height() / 2;
             const QPointF statusMark(r.x() + 22, y);
-            if (ui.status == "Saved only") {
+            if (ui.status == "Saved only" || ui.status == "Copy failed") {
                 circle(p, statusMark, 8, QColor("#ffd283"));
                 label(p, QRectF(statusMark - QPointF(7, 8), QSizeF(14, 16)), "!", 12, QColor("#382409"),
                       QFont::Bold);
@@ -698,9 +698,14 @@ void previewCard(Layer &layer, const Overlay &ui)
 } // namespace
 
 void Overlay::draw(const KWin::RenderTarget &rt, const KWin::RenderViewport &vp, const QRect &screen,
-                   const ScreenRegion &damage) const
+                   const ScreenRegion &damage, KWin::GLTexture *background) const
 {
     Layer layer(rt, vp, screen, damage);
+    if (background) {
+        glDisable(GL_BLEND);
+        layer.render(screen, background, true);
+        glEnable(GL_BLEND);
+    }
     if (remaining) {
         const auto r = badge();
         layer.tile(pad(r), [&](QPainter &p) {

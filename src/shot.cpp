@@ -8,6 +8,19 @@
 #include <poll.h>
 #include <unistd.h>
 
+QImage readFrozenFrame(QSize size, QString &error)
+{
+    QFile frame;
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull() || !frame.open(STDIN_FILENO, QIODevice::ReadOnly) ||
+        frame.size() != image.sizeInBytes() ||
+        frame.read(reinterpret_cast<char *>(image.bits()), image.sizeInBytes()) != image.sizeInBytes()) {
+        error = "Incomplete frozen frame";
+        return {};
+    }
+    return image;
+}
+
 QImage screenshot(QRect region, const QString &window, const QString &outputName, bool cursor, QString &error)
 {
     int fd[2];

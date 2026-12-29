@@ -14,7 +14,7 @@ images = sorted((root / "Pictures/Screenshots").glob("Screenshot*.png"))
 movies = sorted((root / "Videos/Recordings").glob("*.mp4"))
 log = (root / "kwin.log").read_text()
 changes = re.findall(r'Full-screen effect changed "([^ ]+)', log)
-expected = [] if scenario in ("markup", "options", "record-clicks") else ["KWin::OverviewEffect"]
+expected = [] if scenario in ("markup", "options", "record-clicks", "freeze") else ["KWin::OverviewEffect"]
 if scenario == "conflict":
     expected += ["desktop", "KWin::OverviewEffect"]
 if scenario in ("suite", "record", "record-window", "window", "outputs", "clipboard"):
@@ -50,8 +50,14 @@ def check_icon(name, x, y):
     assert sum(125 < r < 171 and 110 < g < 185 and b > 220 for r, g, b in colors) >= 10, name
     assert sum(185 < r < 222 and 180 < g < 225 and b > 225 for r, g, b in colors) >= 15, name
 
-def patch(name):
-    return run("magick", root / (name + ".png"), "-crop", "340x120+420+370", "-depth", "8", "rgb:-")
+def check_frozen(name, path, x, y, margin=20):
+    """Compare the exported pixels with the selected area, away from its border."""
+    frame = Image.open(root / (name + ".png")).convert("RGB")
+    saved = Image.open(path).convert("RGB")
+    inside = (margin,margin,saved.width-margin,saved.height-margin)
+    actual = frame.crop((x,y,x+saved.width,y+saved.height)).crop(inside)
+    assert not ImageChops.difference(actual,saved.crop(inside)).getbbox(), name
+    return actual.tobytes()
 
 def check_rect(name, x, y, w, h, scale=1):
     """Check all four edges in display pixels, away from the circular handles."""
@@ -135,9 +141,28 @@ if scenario in ("probe", "suite"):
     assert pixel("cancelled",40,350) == pixel("initial",40,350)
     for frame in ("during", "later"):
         assert min(pixel(frame,230,360)) > 225 and min(pixel(frame,799,500)) > 225
-    assert patch("during") != patch("later"), "time stopped in the selected part of Overview"
+    # Leave a margin for the outline and crosshair. Verify the same actual
+    # pixels are on screen across repaints and in the exported PNG.
+    inside = (250,150,780,590)
+    frozen = check_frozen("during", images[0], 230, 130)
+    check_frozen("later", images[0], 230, 130)
+    assert Image.open(root / "cancelled.png").convert("RGB").crop(inside).tobytes() != frozen
     check_action("panel")
-if scenario == "settings":
+if scenario == "freeze":
+    assert sizes == ["810x520","1200x800","720x468"], sizes
+    # The first image must still contain the client at its former position.
+    assert pixel("resumed",700,450) == b"\x00\x00\x00"
+    def subject(name):
+        path = name if isinstance(name, Path) else root / (name+".png")
+        return Image.open(path).convert("RGB").crop((380,290,820,540)).tobytes()
+    first = Image.open(images[0]).convert("RGB").crop((200,170,640,420))
+    assert sum(b > 95 and b-r > 60 for r,g,b in colors_of(first)) > 80000
+    assert subject("areaStart") == subject("fullStart") == subject("fullLater") == subject(images[1])
+    assert subject("liveStart") != subject("liveLater")
+    assert subject("areaAgain") != subject("areaStart")
+    check_frozen("areaAgain", images[2], 240, 160)
+    print("Verified shortcut-time capture, display freeze, live recording mode and fresh selection")
+elif scenario == "settings":
     check_icon("settings", 284, 244)
     assert sizes == ["400x262"], sizes
     for frame in ("customPanel", "customOverview"):
@@ -329,6 +354,8 @@ elif scenario == "options":
     print("Verified menu settings, countdown, cancellation and immediate desktop shortcut")
 elif scenario == "clipboard":
     assert sizes == ["720x468"] and not movies, sizes
+    assert size(root / "noThumbnail.png") == size(root / "retried.png") == "720x468"
+    check_frozen("beforeFailure", root / "retried.png", 240, 160)
     captured = [size(root / (name + ".png")) for name in ("area","region","window","desktop")]
     assert captured == ["720x468","428x304","560x396","1200x800"], captured
     check_marks("clipboardMenu", (323,349,375,401,427,487,513,539,599,625,685), {4,5,9})
@@ -341,7 +368,7 @@ elif scenario == "clipboard":
     assert not ImageChops.difference(original, restored).getbbox()
     bounds = ImageChops.difference(original, edited).getbbox()
     assert bounds and 150 < bounds[0] < bounds[2] < 500 and 120 < bounds[1] < bounds[3] < 330, bounds
-    print("Verified clipboard-only capture, editing, undo, Overview, failure and return to file-only capture")
+    print("Verified clipboard-only capture, editing, undo, Overview, clipboard recovery and return to file-only capture")
 elif scenario == "interaction":
     assert sizes == ["480x320","480x320","505x290"] and not movies, (sizes,movies)
     assert (root / "unchanged.png").read_bytes() == images[0].read_bytes()
@@ -393,6 +420,7 @@ elif scenario == "outputs":
     assert sizes == ["660x330","330x248","5247x2178","660x330","1980x1320"], sizes
     assert min(pixel("scaled",165,285)) > 225 and min(pixel("across",99,360)) > 225
     assert min(pixel("scaledOverview",248,285)) > 225
+    check_frozen("scaledOverview", images[3], 248, 165, 30)
     check_arrow("secondButton",1203,1249)
     check_rect("secondReopen",100,120,536,310)
     assert min(pixel("seamLeft",1815,937)) > 225 and min(pixel("seamRight",199,530)) > 225
@@ -400,6 +428,7 @@ elif scenario == "outputs":
 elif scenario == "native":
     assert sizes == ["3072x1920","3072x1920","825x611"], sizes
     check_rect("nativeArea",100,130,500,370,1.65)
+    check_frozen("nativeArea", images[2], 165, 215)
     assert len(movies)==1
     check_arrow("nativeCapture",1143,1093,1.65)
     check_arrow("nativeRecord",1143,1093,1.65)

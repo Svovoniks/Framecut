@@ -6,7 +6,7 @@ if [[ "${FRAMECUT_TEST:-}" != isolated ]]; then
     if [[ "${1:-}" == --installed ]]; then
         shift
         case "${1:-probe}" in
-            probe|suite|native|clipboard|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings|shortcuts) ;;
+            probe|suite|native|freeze|clipboard|record-clicks|record-window|cursor|cursor125|cursor165|remember|settings|shortcuts) ;;
             *) echo "Use a capture scenario for --installed." >&2; exit 1 ;;
         esac
         installed="$HOME/.local/lib/framecut"
@@ -63,9 +63,24 @@ if [[ "${1:-}" = cursor* || "${1:-}" = native* || "${1:-}" = demo ]]; then
 fi
 if [[ "${1:-}" = recovery || "${1:-}" = clipboard ]]; then
     mkdir "$HOME/disabled-clipboard"
-    printf '#!/bin/sh\nexit 1\n' > "$HOME/disabled-clipboard/wl-copy"
+    printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$HOME/disabled-clipboard/wl-copy"
     chmod 755 "$HOME/disabled-clipboard/wl-copy"
     export PATH="$HOME/disabled-clipboard:$PATH"
+    # A frozen shot needs no Wayland connection to save or encode the PNG.
+    # Remove access to Wayland to simulate both clipboard methods failing.
+    disable_wayland_copy() {
+        local root="$HOME/.local/lib/framecut"
+        mv "$root/framecut" "$root/helper"
+        cat >"$root/framecut" <<'EOF'
+#!/bin/sh
+export QT_QPA_PLATFORM=offscreen WAYLAND_DISPLAY=missing
+exec "$HOME/.local/lib/framecut/helper" "$@"
+EOF
+        chmod +x "$root/framecut"
+    }
+    restore_wayland_copy() {
+        mv "$HOME/.local/lib/framecut/helper" "$HOME/.local/lib/framecut/framecut"
+    }
 fi
 if [[ "${1:-}" = startup || "${1:-}" = upgrade ]]; then
     root="$HOME/.local/lib/framecut"

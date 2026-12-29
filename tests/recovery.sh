@@ -28,13 +28,14 @@ mv "$root/disabled" "$root/framecut"
 right_click 1130 748
 visible
 if active; then exit 1; fi
-# A failed clipboard must not lose the saved file.
+disable_wayland_copy
 shortcut 4
 drag 330 242 774 516
 sleep .7
 snap savedOnly
 test -s "$(find "$HOME/Pictures" -name 'Screenshot*.png' -print -quit)"
 if timeout 1 wl-paste --type image/png --no-newline > "$HOME/empty-clipboard.png" 2>/dev/null; then exit 1; fi
+restore_wayland_copy
 rm "$HOME/disabled-clipboard/wl-copy"
 drv move 1140 746
 hidden

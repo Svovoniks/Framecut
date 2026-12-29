@@ -271,8 +271,7 @@ int editShot(const QString &path)
     const bool clipboardOnly = path.isEmpty();
     QImage image;
     if (clipboardOnly) {
-        // wl-copy has already consumed this descriptor. Rewind the original
-        // capture even if another application has since replaced the clipboard.
+        // Rewind the original PNG even if another app has replaced the clipboard.
         QFile png;
         if (!png.open(STDIN_FILENO, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle) || !png.seek(0))
             return 1;

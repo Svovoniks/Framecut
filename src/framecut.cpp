@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "overlay.h"
+#include "frozen.h"
 #include "screeneffect.h"
 #include <effect/quickeffect.h>
 #include <core/renderviewport.h>
@@ -17,6 +18,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
@@ -43,9 +45,8 @@ QString helper()
 {
     return QDir::homePath() + "/.local/lib/framecut/framecut";
 }
-// Pass an anonymous PNG only to the capture helper and its editor. KWin never
-// needs to read or decode the full-resolution image.
-void sharePng(QProcess &process, int fd)
+// Share anonymous image data only with the capture helper or editor.
+void shareImage(QProcess &process, int fd)
 {
     process.setChildProcessModifier([fd] {
         if (dup2(fd, STDIN_FILENO) < 0)
@@ -200,12 +201,13 @@ class Framecut : public ScreenEffect
     };
     QList<Shortcut> shortcuts;
     Overlay ui;
+    FrozenDesktop desktop;
     QUuid windowId;
     QTimer dismiss, elapsed, hover, countdown;
     QElapsedTimer started;
     ShapeCursorSource pointerShape;
     QProcess job;
-    FileDescriptor capturePng;
+    FileDescriptor captureBuffer;
     Capture lastCapture, pendingEdit;
     int hinted = None;
     bool busy = false;
@@ -289,8 +291,14 @@ class Framecut : public ScreenEffect
         if (id >= ScreenShot && id <= Run && ui.menu == None)
             hover.start(420);
     }
+    bool freeze() const
+    {
+        // Window capture needs KWin's isolated client, including covered pixels.
+        return ui.selecting && !ui.video() && !ui.window() && !(ui.panel && ui.delay);
+    }
     void clear()
     {
+        desktop.clear();
         dismiss.stop();
         if (ui.remaining) {
             countdown.stop();
@@ -356,7 +364,7 @@ class Framecut : public ScreenEffect
         editor.setProcessEnvironment(environment(ui.saveTo));
         editor.setProgram(helper());
         if (pendingEdit.png.isValid()) {
-            sharePng(editor, pendingEdit.png.get());
+            shareImage(editor, pendingEdit.png.get());
             editor.setArguments({"edit", "--clipboard-only"});
         } else
             editor.setArguments({"edit", pendingEdit.path});
@@ -390,19 +398,27 @@ class Framecut : public ScreenEffect
         result += job.readAllStandardOutput();
         auto reply = QJsonDocument::fromJson(result.trimmed().split('\n').last()).object();
         result.clear();
-        Capture capture{reply["path"].toString(), std::move(capturePng)};
+        if (!reply["editable"].toBool())
+            captureBuffer.reset();
+        Capture capture{reply["path"].toString(), std::move(captureBuffer)};
         const auto copied = reply.value("copied");
-        if (!ok || (ui.clipboardShot() ? !copied.toBool() : capture.path.isEmpty())) {
+        const bool copyFailed = ui.clipboardShot() && !copied.toBool();
+        const bool available =
+            ui.clipboardShot() ? copied.toBool() || capture.png.isValid() : !capture.path.isEmpty();
+        if (!ok || !available) {
             qWarning() << "Framecut:" << job.errorString() << job.readAllStandardError().right(500);
             notice(video                ? "Recording failed · see KWin log"
                    : ui.clipboardShot() ? "Capture failed · nothing copied"
                                         : "Capture failed · see KWin log");
         } else if (ui.enabled(ShowThumbnail) && ui.clipboardShot() && !capture.png.isValid()) {
             notice("Copied · editor unavailable");
-        } else if (ui.enabled(ShowThumbnail)) {
+        } else if (ui.enabled(ShowThumbnail) || copyFailed) {
+            if (copyFailed)
+                qWarning() << "Framecut:" << job.readAllStandardError().right(500);
             auto thumb =
                 QImage::fromData(QByteArray::fromBase64(reply["preview"].toString().toLatin1()), "PNG");
-            const auto status = video                  ? "Recording saved"
+            const auto status = copyFailed             ? "Copy failed"
+                                : video                ? "Recording saved"
                                 : ui.clipboardShot()   ? "Copied to clipboard"
                                 : copied.isUndefined() ? "Saved"
                                 : copied.toBool()      ? "Saved and copied"
@@ -466,6 +482,18 @@ class Framecut : public ScreenEffect
                             qBound(0, saved.y(), ui.host.height() - size.height()));
         area = QRect(ui.host.topLeft() + offset, size);
     }
+    bool prepareFrame(const QImage &image)
+    {
+        FileDescriptor frame(memfd_create("framecut", MFD_CLOEXEC));
+        QFile file;
+        if (!frame.isValid() || !file.open(frame.get(), QIODevice::ReadWrite | QIODevice::Unbuffered) ||
+            file.write(reinterpret_cast<const char *>(image.constBits()), image.sizeInBytes()) !=
+                image.sizeInBytes() ||
+            !file.seek(0))
+            return false;
+        captureBuffer = std::move(frame);
+        return true;
+    }
     void commit()
     {
         const QRect box = ui.selection;
@@ -495,12 +523,19 @@ class Framecut : public ScreenEffect
                 }
             }
         }
+        if (!video && ui.enabled(ShotCursor))
+            args << "--show-cursor";
+        // A direct shortcut or a release before the first paint has no
+        // selector frame yet. Keep the ScreenShot2 request in that case.
+        if (freeze()) {
+            const auto image = desktop.crop(box, ui.mode == ScreenShot, ui.enabled(ShotCursor));
+            if (!image.isNull() && prepareFrame(image))
+                args = {"frozen", QString::number(image.width()), QString::number(image.height())};
+        }
         if (ui.clipboardShot())
             args << "--clipboard-only";
         else if (!video && !ui.enabled(CopyShots))
             args << "--no-copy";
-        if (!video && ui.enabled(ShotCursor))
-            args << "--show-cursor";
         if (video && !ui.enabled(VideoCursor))
             args << "--hide-cursor";
         // Keep feedback on the captured display if the user moved to a
@@ -562,13 +597,16 @@ class Framecut : public ScreenEffect
         cursor();
         repaint();
         job.setChildProcessModifier({});
-        if (ui.clipboardShot() && ui.enabled(ShowThumbnail)) {
-            capturePng = FileDescriptor(memfd_create("framecut", MFD_CLOEXEC));
-            if (capturePng.isValid()) {
-                sharePng(job, capturePng.get());
+        // Retain an editable PNG until transfer succeeds, even if success
+        // thumbnails are disabled. A failed copy can then be retried in Edit.
+        if (ui.clipboardShot()) {
+            if (!captureBuffer.isValid())
+                captureBuffer = FileDescriptor(memfd_create("framecut", MFD_CLOEXEC));
+            if (captureBuffer.isValid())
                 job.setArguments(job.arguments() << "--keep-for-edit");
-            }
         }
+        if (captureBuffer.isValid())
+            shareImage(job, captureBuffer.get());
         job.start();
     }
     void target()
@@ -587,6 +625,8 @@ class Framecut : public ScreenEffect
         if (ui.region() && ui.valid())
             area = ui.selection;
         ui.mode = m;
+        if (!freeze())
+            desktop.clear();
         if (ui.panel && remember && ui.enabled(RememberSelection))
             settings.setValue("Mode", int(m));
         ui.dragging = ui.moving = false;
@@ -632,6 +672,8 @@ class Framecut : public ScreenEffect
             setMenu(None);
         } else if (id >= TimerOff && id <= Timer10) {
             ui.delay = (id - TimerOff) * 5;
+            if (!freeze())
+                desktop.clear();
             settings.setValue("Timer", ui.delay);
             setMenu(None);
         } else if (id >= AudioOff && id <= SystemAudio) {
@@ -1151,7 +1193,7 @@ class Framecut : public ScreenEffect
                     ScreenOutput *out) override
     {
         if (displayPass && isActive() && out && !effects->isScreenLocked())
-            ui.draw(rt, vp, out->geometry(), damage);
+            ui.draw(rt, vp, out->geometry(), damage, freeze() ? desktop.background(rt, vp, out) : nullptr);
     }
 };
 KWIN_EFFECT_FACTORY_SUPPORTED(Framecut, "framecut.json", return effects && effects->isOpenGLCompositing();)

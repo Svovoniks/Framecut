@@ -13,6 +13,8 @@
 int main(int argc, char **argv)
 {
     umask(0077);
+    if (argc == 2 && QByteArray(argv[1]) == "offer")
+        return offerClipboard();
     if (argc == 3 && QByteArray(argv[1]) == "edit") {
         QApplication app(argc, argv);
         app.setDesktopFileName("org.framecut.Capture");
@@ -28,12 +30,14 @@ int main(int argc, char **argv)
     const bool keepForEdit = a.removeAll("--keep-for-edit");
     const bool showCursor = a.removeAll("--show-cursor");
     const bool hideCursor = a.removeAll("--hide-cursor");
-    if ((a.size() != 7 && a.size() != 8) || (a[1] != "record" && a[1] != "shot"))
+    const bool frozen = a.value(1) == "frozen";
+    const bool video = a.value(1) == "record";
+    if (frozen ? a.size() != 4 : ((a.size() != 7 && a.size() != 8) || (!video && a[1] != "shot")))
         return 2;
-    const QRect rect(a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt());
+    const QRect rect = frozen ? QRect(0, 0, a[2].toInt(), a[3].toInt())
+                              : QRect(a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt());
     if (rect.width() < 2 || rect.height() < 2)
         return 2;
-    const bool video = a[1] == "record";
     const QUuid windowId = window ? QUuid(a.value(7)) : QUuid();
     if ((window && (!video || windowId.isNull())) || (clipboardOnly && (video || !copy)) ||
         (keepForEdit && !clipboardOnly))
@@ -57,18 +61,22 @@ int main(int argc, char **argv)
         }
     } else {
         QString error;
-        image = screenshot(rect, a[6] == "-" ? QString() : a[6], a.value(7), showCursor, error);
+        image = frozen ? readFrozenFrame(rect.size(), error)
+                       : screenshot(rect, a[6] == "-" ? QString() : a[6], a.value(7), showCursor, error);
         if (image.isNull() || (!clipboardOnly && !savePng(image, path))) {
             qWarning() << "Unable to capture screenshot" << error;
             return 1;
         }
         if (copy) {
-            const bool copied = copyPng(path, image, keepForEdit);
+            bool editable = false;
+            const bool copied = copyPng(path, image, keepForEdit ? &editable : nullptr);
             if (!copied && clipboardOnly) {
                 qWarning() << "Unable to copy screenshot to clipboard";
-                return 1;
+                if (!editable)
+                    return 1;
             }
             reply["copied"] = copied;
+            reply["editable"] = editable;
         }
     }
     if (!image.isNull()) {

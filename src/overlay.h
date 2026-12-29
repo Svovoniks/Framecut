@@ -11,6 +11,7 @@
 
 namespace KWin
 {
+class GLTexture;
 class RenderTarget;
 class RenderViewport;
 } // namespace KWin
@@ -117,7 +118,7 @@ struct Overlay {
     QRect passiveBounds() const;
     QRectF cursorBox() const;
     void draw(const KWin::RenderTarget &rt, const KWin::RenderViewport &vp, const QRect &screen,
-              const ScreenRegion &damage) const;
+              const ScreenRegion &damage, KWin::GLTexture *background) const;
 
     // CPU-side cache only. No GL resources survive a change of compositor context.
     struct Tile {
